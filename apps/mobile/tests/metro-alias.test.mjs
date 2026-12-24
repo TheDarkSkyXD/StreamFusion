@@ -20,7 +20,7 @@ test("Metro ignores native build output while keeping native source available", 
   const rules = [config.resolver.blockList].flat();
   assert.equal(new Set(rules.map((rule) => rule.flags)).size, 1, "Metro combines exclusions with matching flags");
   const excluded = (file) => rules.some((rule) => rule.test(path.join(mobileRoot, file)));
-  for (const file of ["android/app/build/generated/source.js", "android/.gradle/state.bin", "android/app/.cxx/Debug/output.o", "modules/streamfusion-native-contracts/android/build/generated/source.js"]) {
+  for (const file of ["android/app/build/generated/source.js", "android/.gradle/state.bin", "android/app/.cxx/Debug/output.o", ".cxx/6/Debug/abc/armeabi-v7a/CMakeFiles/CMakeTmp/probe.c", "modules/streamfusion-native-contracts/android/build/generated/source.js"]) {
     assert.equal(excluded(file), true, `${file} must not enter the JavaScript file map`);
   }
   assert.equal(excluded("modules/streamfusion-native-contracts/src/platform.ts"), false);

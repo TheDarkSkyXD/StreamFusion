@@ -17,7 +17,7 @@ const tanstackModern = new Set([
 config.watchFolders = [path.join(workspaceRoot, "packages", "core"), desktopI18nRoot];
 config.resolver.blockList = [
   ...[config.resolver.blockList].flat(),
-  /[\\/]android[\\/](?:\.gradle|\.cxx|build|app[\\/](?:build|\.cxx))[\\/].*/,
+  /[\\/](?:android[\\/](?:\.gradle|build|app[\\/]build)|\.cxx)[\\/].*/,
 ];
 
 const mobileOrigin = path.join(mobileRoot, "package.json");
