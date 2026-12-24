@@ -9,6 +9,7 @@ import type {
   WatchChatMessage,
   WatchChatEvent,
   WatchChatPinnedMessage,
+  WatchChatPoll,
   WatchChatPrediction,
   WatchChatRaidSignal,
   WatchChatRoomModes,
@@ -24,6 +25,7 @@ import { parseKickChatEvent } from "../domain/watch-chat-events";
 import { parseKickPinnedMessage } from "../domain/chat-pins";
 import { parseKickRaid } from "../domain/chat-raids";
 import { parseKickPrediction } from "../domain/chat-predictions";
+import { parseKickPoll } from "../domain/chat-polls";
 import { identifier, object } from "../utils/provider-json";
 import { getBundledBadgeUrl } from "../utils/kick-badge-assets";
 
@@ -43,6 +45,7 @@ export async function connectKickGuestChat(input: {
   readonly onPinned?: (pin: WatchChatPinnedMessage | null) => void;
   readonly onRaid?: (signal: WatchChatRaidSignal) => void;
   readonly onPrediction?: (prediction: WatchChatPrediction) => void;
+  readonly onPoll?: (poll: WatchChatPoll) => void;
   readonly onOpen: () => void;
   readonly randomUuid: () => string;
   readonly signal: AbortSignal;
@@ -83,6 +86,7 @@ export async function connectKickGuestChat(input: {
         if (modes && !disposed && !input.signal.aborted)
           input.onRoomModes?.(modes);
         void readLatestPrediction();
+        void readCurrentPoll();
       }
       if (disposed || input.signal.aborted) return;
       if (chatroomId === "") {
@@ -199,6 +203,10 @@ export async function connectKickGuestChat(input: {
           if (pin) input.onPinned?.(pin);
           return;
         }
+        if (frame.event === "App\\Events\\PollUpdateEvent") {
+          publishPoll(object(payload).poll);
+          return;
+        }
         if (frame.event === "App\\Events\\PinnedMessageDeletedEvent") {
           input.onPinned?.(null);
           return;
@@ -231,6 +239,25 @@ export async function connectKickGuestChat(input: {
       publishPrediction(object(object(body).data).prediction);
     } catch {
       // Chat works without a prediction; the next pushed update fills it in.
+    }
+  };
+  const publishPoll = (value: unknown) => {
+    const poll = parseKickPoll(value, Date.now());
+    if (poll && !disposed && !input.signal.aborted) input.onPoll?.(poll);
+  };
+  /** A poll already running when chat opens arrives only through this read. */
+  const readCurrentPoll = async () => {
+    if (!input.onPoll) return;
+    try {
+      const response = await input.fetch(
+        `${kickPublicChannelUrl(input.target.channelName)}/polls`,
+        requestInit({ Accept: "application/json" }, input.signal),
+      );
+      if (!response.ok) return;
+      const body: unknown = await response.json();
+      publishPoll(object(object(body).data).poll);
+    } catch {
+      // Chat works without a poll; the next pushed update fills it in.
     }
   };
   const startRaid = async (payload: unknown) => {

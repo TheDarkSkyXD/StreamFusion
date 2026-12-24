@@ -47,6 +47,21 @@ export type WatchChatPrediction = {
   readonly endedAt: number | null;
 };
 
+/** A Kick chat poll. Kick polls carry no id, so the title identifies one. Times are epoch milliseconds. */
+export type WatchChatPoll = {
+  readonly id: string;
+  readonly title: string;
+  readonly options: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly votes: number;
+  }[];
+  /** When voting closes. */
+  readonly endsAt: number;
+  /** When Kick stops showing the results. */
+  readonly resultsUntil: number;
+};
+
 export type WatchChatRaidSignal =
   | {
       readonly kind: "offer" | "go";
@@ -156,6 +171,7 @@ export type WatchChatAvailability =
       readonly pinned?: WatchChatPinnedMessage | null;
       readonly raid?: WatchChatRaid | null;
       readonly prediction?: WatchChatPrediction | null;
+      readonly poll?: WatchChatPoll | null;
       readonly historyDetail?: string;
     }
   | {
@@ -169,6 +185,7 @@ export type WatchChatAvailability =
       readonly pinned?: WatchChatPinnedMessage | null;
       readonly raid?: WatchChatRaid | null;
       readonly prediction?: WatchChatPrediction | null;
+      readonly poll?: WatchChatPoll | null;
       readonly historyDetail?: string;
     }
   | {

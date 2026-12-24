@@ -9,6 +9,7 @@ import type {
   WatchChatSocketFactory,
   WatchChatRoomModes,
   WatchChatPinnedMessage,
+  WatchChatPoll,
   WatchChatPrediction,
   WatchChatRaid,
   WatchChatRaidSignal,
@@ -86,6 +87,7 @@ export function createWatchChatSession(input: {
   let pinAbort: AbortController | null = null;
   let raid: WatchChatRaid | null = null;
   let prediction: WatchChatPrediction | null = null;
+  let poll: WatchChatPoll | null = null;
   let stopHermes: (() => void) | null = null;
   let badgeCatalog: WatchChatBadgeCatalog = new Map();
   let badgeRevision = 0;
@@ -142,7 +144,7 @@ export function createWatchChatSession(input: {
   const setSnapshot = (next: WatchChatAvailability) => {
     snapshot =
       next.kind === "live" || next.kind === "empty"
-        ? { ...next, roomModes, pinned: pinned ?? null, raid, prediction }
+        ? { ...next, roomModes, pinned: pinned ?? null, raid, prediction, poll }
         : next;
     emit();
   };
@@ -173,6 +175,7 @@ export function createWatchChatSession(input: {
     pinned = undefined;
     raid = null;
     prediction = null;
+    poll = null;
     badgeCatalog = new Map();
     badgeRevision += 1;
     replayProjection = undefined;
@@ -385,6 +388,12 @@ export function createWatchChatSession(input: {
       if (snapshot.kind === "live" || snapshot.kind === "empty")
         setSnapshot(snapshot);
     };
+    const onPoll = (next: WatchChatPoll) => {
+      if (current !== generation) return;
+      poll = next;
+      if (snapshot.kind === "live" || snapshot.kind === "empty")
+        setSnapshot(snapshot);
+    };
     const onError = (detail: string) => {
       if (current !== generation) return;
       clearTimeout(publicationTimer);
@@ -436,6 +445,7 @@ export function createWatchChatSession(input: {
         onPinned,
         onRaid,
         onPrediction,
+        onPoll,
         onOpen,
         randomUuid: input.randomUuid,
         signal: abort.signal,
