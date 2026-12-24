@@ -138,6 +138,23 @@ class TwitchBackupOrchestratorTest {
     assertTrue(transport.cancelled)
   }
 
+  // Media3 1.5.1 reads segments[0] of an empty refresh that lacks a discontinuity sequence and
+  // fails the playlist loader for good, which leaves the player black and later stops playback.
+  @Test fun heldPlaylistsDeclareADiscontinuitySequenceAfterTheLastOutput() {
+    val orchestrator = TwitchBackupOrchestrator(source, null, FakeTransport(null, null), InlineExecutor())
+    orchestrator.process(source, master)
+    orchestrator.process(media, clean)
+    val held = parseMedia(orchestrator.process(media, ad.replace("SEQUENCE:0", "SEQUENCE:102")).playlist)
+    assertTrue(held.segments.isEmpty())
+    assertTrue(held.hasDiscontinuitySequence)
+    assertEquals(1, held.discontinuitySequence)
+    orchestrator.dispose()
+
+    val unscoped = parseMedia(PlaybackPlaylistFilter.rewrite(ad, "strip").playlist)
+    assertTrue(unscoped.segments.isEmpty())
+    assertTrue(unscoped.hasDiscontinuitySequence)
+  }
+
   @Test fun markerDropoutDoesNotReleasePreviouslyBlockedMedia() {
     val transport = FakeTransport(null, null)
     val orchestrator = TwitchBackupOrchestrator(source, null, transport, InlineExecutor())

@@ -97,7 +97,7 @@ internal class TwitchBackupOrchestrator(
             return backed(state, backup, false, "Waiting for stable clean Twitch media.")
           }
           scheduleRefresh(state)
-          return held(playlist, false, "Waiting for a fresh backup before original recovery.")
+          return held(state, playlist, false, "Waiting for a fresh backup before original recovery.")
         }
         state.served = null
         state.candidate = null
@@ -152,7 +152,7 @@ internal class TwitchBackupOrchestrator(
     }
     state.served = null
     scheduleSearch(state, target)
-    return held(playlist, true, "Ads detected; held unsafe media while searching for a clean backup.")
+    return held(state, playlist, true, "Ads detected; held unsafe media while searching for a clean backup.")
   }
 
   @Synchronized
@@ -180,7 +180,7 @@ internal class TwitchBackupOrchestrator(
       backup.playlist,
       backup.sequenceOffset,
       backup.discontinuityOffset,
-    ) ?: return held(backup.playlist, ad, "Verified backup could not be aligned; holding media.")
+    ) ?: return held(state, backup.playlist, ad, "Verified backup could not be aligned; holding media.")
     recordOutput(state, output)
     return PlaybackPlaylistFilter.Result(ad, true, diagnostic, output)
   }
@@ -190,8 +190,14 @@ internal class TwitchBackupOrchestrator(
     state.outputDiscontinuity = TwitchBackupPlaylist.endDiscontinuitySequence(playlist)
   }
 
-  private fun held(playlist: String, ad: Boolean, diagnostic: String) =
-    PlaybackPlaylistFilter.Result(ad, true, diagnostic, PlaybackPlaylistFilter.holdUnsafeMediaPlaylist(playlist))
+  /** Holds media in a new discontinuity after the last output, as a backup switch does. */
+  private fun held(state: RenditionState, playlist: String, ad: Boolean, diagnostic: String) =
+    PlaybackPlaylistFilter.Result(
+      ad,
+      true,
+      diagnostic,
+      PlaybackPlaylistFilter.holdUnsafeMediaPlaylist(playlist, state.outputDiscontinuity + 1),
+    )
 
   private fun scheduleSearch(state: RenditionState, target: TwitchRendition?) {
     if (channel == null || state.searching || disposed || now() < state.nextRetryAt) return
