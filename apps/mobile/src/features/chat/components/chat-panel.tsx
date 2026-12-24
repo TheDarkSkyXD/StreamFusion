@@ -44,6 +44,7 @@ import type {
   WatchChatMessage,
 } from "../capabilities/watch-chat";
 import { ChatMessageRow } from "./chat-message-row";
+import { ChatRoomModesBanner } from "./chat-room-modes-banner";
 import { ChatUserSheet } from "./chat-user-sheet";
 import { DEFAULT_CHAT_DISPLAY_PREFERENCES } from "@mobile/features/settings/domain/chat-display-preferences";
 import { selectQuickEmotes } from "../domain/quick-emotes";
@@ -572,6 +573,10 @@ function ChatPanelBody({
                 style={mobileType.caption}
               >{`Replying to ${reply.displayName}. Tap to cancel.`}</Text>
             </Pressable>
+          ) : null}
+          {(chat.kind === "live" || chat.kind === "empty") &&
+          chat.roomModes ? (
+            <ChatRoomModesBanner modes={chat.roomModes} />
           ) : null}
           <Text accessibilityLiveRegion="polite" style={mobileType.caption}>
             {view.detail}

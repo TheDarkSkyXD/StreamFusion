@@ -7,6 +7,7 @@ import type {
   WatchChatEventPreferences,
   WatchChatSession,
   WatchChatSocketFactory,
+  WatchChatRoomModes,
   ChatReplayReader,
 } from "../capabilities/watch-chat";
 import { appendWatchChatMessage } from "../domain/watch-chat-messages";
@@ -72,6 +73,7 @@ export function createWatchChatSession(input: {
   let historyDetail: string | undefined;
   let generation = 0;
   let attached: WatchChatConnectInput | null = null;
+  let roomModes: WatchChatRoomModes = {};
   let badgeCatalog: WatchChatBadgeCatalog = new Map();
   let badgeRevision = 0;
   const twitchBadges = createTwitchChannelBadgeCatalogReader(input.fetch);
@@ -125,7 +127,10 @@ export function createWatchChatSession(input: {
     return view;
   };
   const setSnapshot = (next: WatchChatAvailability) => {
-    snapshot = next;
+    snapshot =
+      next.kind === "live" || next.kind === "empty"
+        ? { ...next, roomModes }
+        : next;
     emit();
   };
   const disconnect = () => {
@@ -147,6 +152,7 @@ export function createWatchChatSession(input: {
     moderationRevision = 0;
     recentModeration = [];
     historyDetail = undefined;
+    roomModes = {};
     badgeCatalog = new Map();
     badgeRevision += 1;
     replayProjection = undefined;
@@ -329,6 +335,12 @@ export function createWatchChatSession(input: {
             },
       );
     };
+    const onRoomModes = (modes: WatchChatRoomModes) => {
+      if (current !== generation) return;
+      roomModes = { ...roomModes, ...modes };
+      if (snapshot.kind === "live" || snapshot.kind === "empty")
+        setSnapshot(snapshot);
+    };
     const onError = (detail: string) => {
       if (current !== generation) return;
       clearTimeout(publicationTimer);
@@ -347,6 +359,7 @@ export function createWatchChatSession(input: {
         onError,
         onMessage,
         onEvent,
+        onRoomModes,
         onOpen,
         socketFactory,
         target,
@@ -359,6 +372,7 @@ export function createWatchChatSession(input: {
         onError,
         onMessage,
         onEvent,
+        onRoomModes,
         onOpen,
         randomUuid: input.randomUuid,
         signal: abort.signal,

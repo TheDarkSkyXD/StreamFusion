@@ -8,10 +8,15 @@ import type {
   WatchChatConnectInput,
   WatchChatMessage,
   WatchChatEvent,
+  WatchChatRoomModes,
   WatchChatSocket,
   WatchChatSocketFactory,
 } from "../capabilities/watch-chat";
 import { parseKickChatFrame } from "../domain/watch-chat-messages";
+import {
+  kickChatroomModes,
+  parseKickChatroomUpdate,
+} from "../domain/chat-room-modes";
 import { parseKickChatEvent } from "../domain/watch-chat-events";
 import { getBundledBadgeUrl } from "../utils/kick-badge-assets";
 
@@ -24,6 +29,7 @@ export async function connectKickGuestChat(input: {
   readonly onError: (detail: string) => void;
   readonly onMessage: (message: WatchChatMessage) => void;
   readonly onEvent?: (event: WatchChatEvent) => void;
+  readonly onRoomModes?: (modes: WatchChatRoomModes) => void;
   readonly onOpen: () => void;
   readonly randomUuid: () => string;
   readonly signal: AbortSignal;
@@ -41,9 +47,10 @@ export async function connectKickGuestChat(input: {
     socket = null;
     failedSocket?.close();
     input.onClose();
-    const delay = RECONNECT_DELAYS_MS[
-      Math.min(reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
-    ];
+    const delay =
+      RECONNECT_DELAYS_MS[
+        Math.min(reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
+      ];
     reconnectAttempt += 1;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
@@ -52,10 +59,18 @@ export async function connectKickGuestChat(input: {
   };
   const openSocket = async () => {
     try {
-      if (chatroomId === "") chatroomId = await readKickChatroomId(input);
+      if (chatroomId === "") {
+        const channelRecord = await readKickChannel(input);
+        chatroomId = kickChatroomId(channelRecord);
+        const modes = kickChatroomModes(channelRecord);
+        if (modes && !disposed && !input.signal.aborted)
+          input.onRoomModes?.(modes);
+      }
       if (disposed || input.signal.aborted) return;
       if (chatroomId === "") {
-        input.onError("Kick chatroom id was missing from the public channel read.");
+        input.onError(
+          "Kick chatroom id was missing from the public channel read.",
+        );
         return;
       }
       const channel = `chatrooms.${chatroomId}.v2`;
@@ -66,11 +81,22 @@ export async function connectKickGuestChat(input: {
       let subscribed = false;
       next.onopen = () => undefined;
       next.onmessage = (event) => {
-        if (disposed || input.signal.aborted || socket !== next || event.data.length > 65_536) return;
+        if (
+          disposed ||
+          input.signal.aborted ||
+          socket !== next ||
+          event.data.length > 65_536
+        )
+          return;
         const frame = parseJson(event.data);
         if (frame === null) return;
         if (frame.event === "pusher:connection_established") {
-          next.send(JSON.stringify({ event: "pusher:subscribe", data: { auth: "", channel } }));
+          next.send(
+            JSON.stringify({
+              event: "pusher:subscribe",
+              data: { auth: "", channel },
+            }),
+          );
           return;
         }
         if (frame.event === "pusher:ping") {
@@ -98,13 +124,19 @@ export async function connectKickGuestChat(input: {
           return;
         }
         if (!subscribed) return;
-        const payload = typeof frame.data === "string" ? parseJson(frame.data) : frame.data;
+        const payload =
+          typeof frame.data === "string" ? parseJson(frame.data) : frame.data;
         if (frame.event === "App\\Events\\ChatMessageEvent") {
           const message = parseKickChatFrame(payload, getBundledBadgeUrl);
           if (message) {
             if (input.onEvent) input.onEvent({ kind: "message", message });
             else input.onMessage(message);
           }
+          return;
+        }
+        if (frame.event === "App\\Events\\ChatroomUpdatedEvent") {
+          const modes = parseKickChatroomUpdate(payload);
+          if (modes) input.onRoomModes?.(modes);
           return;
         }
         if (typeof frame.event !== "string") return;
@@ -183,17 +215,17 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-async function readKickChatroomId(input: {
+async function readKickChannel(input: {
   readonly fetch: typeof globalThis.fetch;
   readonly signal: AbortSignal;
   readonly target: WatchChatConnectInput;
-}): Promise<string> {
+}): Promise<unknown> {
   const response = await input.fetch(
     kickPublicChannelUrl(input.target.channelName),
     requestInit({ Accept: "application/json" }, input.signal),
   );
   if (!response.ok) throw new Error("Kick public channel read failed.");
-  return kickChatroomId(await response.json());
+  return response.json();
 }
 
 function parseJson(value: string): Record<string, unknown> | null {

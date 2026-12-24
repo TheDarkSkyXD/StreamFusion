@@ -2,9 +2,11 @@ import type {
   WatchChatConnectInput,
   WatchChatMessage,
   WatchChatEvent,
+  WatchChatRoomModes,
   WatchChatSocket,
   WatchChatSocketFactory,
 } from "../capabilities/watch-chat";
+import { parseTwitchRoomState } from "../domain/chat-room-modes";
 import { parseTwitchChatEvent } from "../domain/watch-chat-events";
 
 const TWITCH_IRC = "wss://irc-ws.chat.twitch.tv:443";
@@ -19,6 +21,7 @@ export function connectTwitchGuestIrc(input: {
   readonly onError: (detail: string) => void;
   readonly onMessage: (message: WatchChatMessage) => void;
   readonly onEvent?: (event: WatchChatEvent) => void;
+  readonly onRoomModes?: (modes: WatchChatRoomModes) => void;
   readonly onOpen: () => void;
   readonly socketFactory: WatchChatSocketFactory;
   readonly target: WatchChatConnectInput;
@@ -61,6 +64,11 @@ export function connectTwitchGuestIrc(input: {
     if (trimmed === "") return;
     if (trimmed.startsWith("PING ")) {
       socket?.send(`PONG ${trimmed.slice(5)}`);
+      return;
+    }
+    const modes = parseTwitchRoomState(trimmed);
+    if (modes) {
+      input.onRoomModes?.(modes);
       return;
     }
     const event = parseTwitchChatEvent(trimmed);

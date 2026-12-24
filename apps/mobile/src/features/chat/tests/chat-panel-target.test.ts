@@ -28,6 +28,7 @@ vi.mock("lucide-react-native", () => ({
   Ban: () => null,
   Copy: () => null,
   CornerUpLeft: () => null,
+  Info: () => null,
   MessageSquareReply: () => null,
   ExternalLink: () => null,
   Flag: () => null,

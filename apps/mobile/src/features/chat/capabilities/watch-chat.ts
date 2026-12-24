@@ -1,5 +1,8 @@
-import type { ReplyInfo } from "@streamfusion/core/chat";
+import type { ChatRoomStatePatch, ReplyInfo } from "@streamfusion/core/chat";
 import type { Platform } from "@streamfusion/core/platform";
+
+/** Active chat-room restrictions. A missing key means the platform has not reported that mode. */
+export type WatchChatRoomModes = ChatRoomStatePatch["patch"];
 
 export type WatchChatBadge = {
   readonly setId: string;
@@ -99,6 +102,7 @@ export type WatchChatAvailability =
       readonly moderationRevision?: number;
       readonly moderationEvents?: readonly WatchChatModeration[];
       readonly messageMetadataRevision?: number;
+      readonly roomModes?: WatchChatRoomModes;
       readonly historyDetail?: string;
     }
   | {
@@ -108,6 +112,7 @@ export type WatchChatAvailability =
       readonly moderationRevision?: number;
       readonly moderationEvents?: readonly WatchChatModeration[];
       readonly messageMetadataRevision?: number;
+      readonly roomModes?: WatchChatRoomModes;
       readonly historyDetail?: string;
     }
   | {
