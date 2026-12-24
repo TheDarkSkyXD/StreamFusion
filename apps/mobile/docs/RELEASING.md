@@ -20,23 +20,24 @@ StreamFusion Mobile publishes a signed Android APK in a GitHub Release. The Andr
 | Application ID | `com.thedarkskyxd.streamfusion.dev` | `com.thedarkskyxd.streamfusion` |
 | Name | StreamFusion Development | StreamFusion |
 | Deep-link scheme | `streamfusion-development` | `streamfusion` |
-| Version | `0.1.9` | `STREAMFUSION_PRODUCTION_VERSION` |
-| `versionCode` | `12` | `STREAMFUSION_PRODUCTION_VERSION_CODE` |
+| Version | `version` | `STREAMFUSION_PRODUCTION_VERSION` |
+| `versionCode` | `android.versionCode` | `android.versionCode` |
 
-Production identity is active only when `STREAMFUSION_RELEASE_CHANNEL` equals `production`. A production build also requires these values:
+Production identity is active only when `STREAMFUSION_RELEASE_CHANNEL` equals `production`. A production build also requires this value:
 
 | Variable | Meaning | Accepted value |
 | --- | --- | --- |
 | `STREAMFUSION_PRODUCTION_VERSION` | APK `versionName` | `X.Y.Z`, `X.Y.Z-alpha`, or `X.Y.Z-alpha.N`, with `beta` and `rc` also accepted |
-| `STREAMFUSION_PRODUCTION_VERSION_CODE` | APK `versionCode` | Positive integer |
 
-`native-config.cjs` and `android/app/build.gradle` reject a missing version, an invalid version code, or an unpinned production certificate. Preview the resolved identity with:
+Both builds take `versionCode` from `native-config.json`. Raise it for every release. The release workflow stops before building when it is not higher than the `versionCode` of the last published Android release, because Android refuses to update an app to an APK with an equal or lower `versionCode`.
+
+`native-config.cjs` and `android/app/build.gradle` reject a missing version or an unpinned production certificate. Preview the resolved identity with:
 
 ```text
 npm run --prefix apps/mobile config:android
 ```
 
-Set the three production variables before running that command to preview the production identity.
+Set `STREAMFUSION_RELEASE_CHANNEL=production` and `STREAMFUSION_PRODUCTION_VERSION` before running that command to preview the production identity.
 
 ## Signing identity
 
@@ -68,8 +69,6 @@ The `android-release` environment supplies the production build. Configure these
 | `STREAMFUSION_MOBILE_KEYSTORE_PASSWORD` | Keystore password |
 | `STREAMFUSION_MOBILE_KEY_ALIAS` | Signing key alias |
 | `STREAMFUSION_MOBILE_KEY_PASSWORD` | Signing key password |
-
-Configure `ANDROID_PRODUCTION_VERSION_CODE` as an environment variable. Increase it for every published APK.
 
 The build job also passes these public environment variables to Metro:
 

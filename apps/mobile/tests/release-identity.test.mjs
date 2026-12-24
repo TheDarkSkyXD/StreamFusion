@@ -30,7 +30,6 @@ function productionEnvironment(overrides = {}) {
   return {
     STREAMFUSION_RELEASE_CHANNEL: "production",
     STREAMFUSION_PRODUCTION_VERSION: "1.0.0",
-    STREAMFUSION_PRODUCTION_VERSION_CODE: "1",
     ...overrides,
   };
 }
@@ -71,22 +70,25 @@ test("production uses its own package and version", () => {
   assert.equal(resolved.scheme, "streamfusion");
   assert.equal(resolved.android.package, PRODUCTION_APPLICATION_ID);
   assert.equal(resolved.version, "1.0.0");
-  assert.equal(resolved.android.versionCode, 1);
 });
 
-test("production requires both version values", () => {
+test("production takes its versionCode from native-config.json alone", () => {
   pinTestCertificate();
-  for (const variable of [
-    "STREAMFUSION_PRODUCTION_VERSION",
-    "STREAMFUSION_PRODUCTION_VERSION_CODE",
-  ]) {
-    const environment = productionEnvironment();
-    delete environment[variable];
-    assert.throws(
-      () => resolveNativeConfig({}, environment),
-      new RegExp(variable, "u"),
-    );
-  }
+  const resolved = resolveNativeConfig(
+    {},
+    productionEnvironment({ STREAMFUSION_PRODUCTION_VERSION_CODE: "1" }),
+  );
+  assert.equal(resolved.android.versionCode, committed.android.versionCode);
+});
+
+test("production requires a version", () => {
+  pinTestCertificate();
+  const environment = productionEnvironment();
+  delete environment.STREAMFUSION_PRODUCTION_VERSION;
+  assert.throws(
+    () => resolveNativeConfig({}, environment),
+    /STREAMFUSION_PRODUCTION_VERSION/u,
+  );
 });
 
 test("malformed production versions fail the build", () => {
@@ -105,18 +107,6 @@ test("malformed production versions fail the build", () => {
           productionEnvironment({ STREAMFUSION_PRODUCTION_VERSION: version }),
         ),
       /STREAMFUSION_PRODUCTION_VERSION/u,
-    );
-  }
-  for (const versionCode of ["0", "-1", "01x", "9007199254740992"]) {
-    assert.throws(
-      () =>
-        resolveNativeConfig(
-          {},
-          productionEnvironment({
-            STREAMFUSION_PRODUCTION_VERSION_CODE: versionCode,
-          }),
-        ),
-      /STREAMFUSION_PRODUCTION_VERSION_CODE/u,
     );
   }
 });

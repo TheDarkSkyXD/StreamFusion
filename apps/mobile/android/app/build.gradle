@@ -7,10 +7,8 @@ apply plugin: "com.facebook.react"
 def appConfig = new JsonSlurper().parse(file("../../native-config.json"))
 def production = System.getenv("STREAMFUSION_RELEASE_CHANNEL") == "production"
 def releaseVersion = production ? System.getenv("STREAMFUSION_PRODUCTION_VERSION") : appConfig.version
-def releaseVersionCode = production ? System.getenv("STREAMFUSION_PRODUCTION_VERSION_CODE") : appConfig.android.versionCode.toString()
 if (production) {
   if (releaseVersion == null || !(releaseVersion ==~ /\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?/)) throw new GradleException("A production build requires STREAMFUSION_PRODUCTION_VERSION")
-  if (releaseVersionCode == null || !(releaseVersionCode ==~ /[1-9]\d*/)) throw new GradleException("A production build requires STREAMFUSION_PRODUCTION_VERSION_CODE")
   def certificate = new JsonSlurper().parse(file("../../config/production-signing-certificate.json"))
   if (!(certificate.certificateSha256 ==~ /[0-9a-f]{64}/)) throw new GradleException("The production signing certificate must be pinned before building")
 }
@@ -36,7 +34,7 @@ android {
     minSdkVersion rootProject.ext.minSdkVersion
     targetSdkVersion rootProject.ext.targetSdkVersion
     testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-    versionCode releaseVersionCode.toInteger()
+    versionCode appConfig.android.versionCode
     versionName releaseVersion
     manifestPlaceholders = [appScheme: production ? "streamfusion" : appConfig.scheme]
     resValue "string", "app_name", production ? "StreamFusion" : appConfig.name

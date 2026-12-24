@@ -11,9 +11,7 @@ function resolveNativeConfig({ config } = {}, environment = process.env) {
     return committed;
   }
   const version = environment.STREAMFUSION_PRODUCTION_VERSION;
-  const code = environment.STREAMFUSION_PRODUCTION_VERSION_CODE;
   if (!version || !VERSION.test(version)) throw new Error("A production build requires STREAMFUSION_PRODUCTION_VERSION");
-  if (!code || !/^[1-9]\d*$/u.test(code) || !Number.isSafeInteger(Number(code))) throw new Error("A production build requires STREAMFUSION_PRODUCTION_VERSION_CODE");
   const signer = JSON.parse(readFileSync(path.join(__dirname, "config/production-signing-certificate.json"), "utf8"));
   if (signer.applicationId !== "com.thedarkskyxd.streamfusion") throw new Error("The pinned signer must belong to the production application id");
   if (!CERTIFICATE.test(signer.certificateSha256 ?? "")) throw new Error("The production signing certificate must be pinned before building");
@@ -23,7 +21,7 @@ function resolveNativeConfig({ config } = {}, environment = process.env) {
     slug: "streamfusion",
     scheme: "streamfusion",
     version,
-    android: { ...committed.android, package: "com.thedarkskyxd.streamfusion", versionCode: Number(code) },
+    android: { ...committed.android, package: "com.thedarkskyxd.streamfusion" },
   };
 }
 

@@ -435,10 +435,7 @@ test("the android release publishes a draft before it publishes", () => {
 test("every job reading a production version declares the release environment", () => {
   // Jobs must select the environment that owns their release version values.
   const workflow = loadWorkflow("android-release.yml");
-  const required = [
-    "STREAMFUSION_PRODUCTION_VERSION",
-    "STREAMFUSION_PRODUCTION_VERSION_CODE",
-  ];
+  const required = ["STREAMFUSION_PRODUCTION_VERSION"];
   const offenders = [];
 
   for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
@@ -631,4 +628,16 @@ test("electron-builder emits deterministic installer names and macOS updater arc
     desktopPackage.scripts["package:macos:arm64:signed"],
     /--mac --arm64 .*forceCodeSigning=true .*mac\.notarize=true/,
   );
+});
+
+test("the Android versionCode has one source and must pass the last published release", () => {
+  // A second copy of the versionCode let a release ship an APK phones refuse as an update.
+  const source = readFileSync(".github/workflows/android-release.yml", "utf8");
+  assert.doesNotMatch(source, /ANDROID_PRODUCTION_VERSION_CODE|STREAMFUSION_PRODUCTION_VERSION_CODE/u);
+
+  const verify = loadWorkflow("android-release.yml").jobs.verify;
+  const gate = stepNamed(verify, "Require a versionCode above the last published release");
+  assert.ok(gate, "verify must compare the versionCode with the published releases");
+  assert.match(gate.run, /node scripts\/android-version-code-gate\.mjs/u);
+  assert.match(gate.env.GH_TOKEN, /github\.token/u);
 });

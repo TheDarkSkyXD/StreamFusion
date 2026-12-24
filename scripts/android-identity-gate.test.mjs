@@ -22,10 +22,7 @@ test("the owned native project builds with the production identity in the enviro
 
   assert.ok(prebuild, "the workflow must build the owned Android project");
   assert.match(prebuild, /STREAMFUSION_RELEASE_CHANNEL: production/u);
-  for (const variable of [
-    "STREAMFUSION_PRODUCTION_VERSION",
-    "STREAMFUSION_PRODUCTION_VERSION_CODE",
-  ]) {
+  for (const variable of ["STREAMFUSION_PRODUCTION_VERSION"]) {
     assert.match(prebuild, new RegExp(variable, "u"), `${variable} must reach Gradle`);
   }
 });
