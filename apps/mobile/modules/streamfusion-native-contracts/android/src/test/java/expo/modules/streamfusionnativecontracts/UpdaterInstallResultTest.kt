@@ -11,8 +11,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30])
 class UpdaterInstallResultTest {
   @Test fun failedInstallerCallbackSurvivesRestoreAndRetryClearsIt() = withEngine { engine, journal ->
     engine.onInstallResult(41, PackageInstaller.STATUS_FAILURE_CONFLICT, null, "  conflicting certificate  ")

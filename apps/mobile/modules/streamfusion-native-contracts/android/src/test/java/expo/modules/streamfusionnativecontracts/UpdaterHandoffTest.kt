@@ -18,8 +18,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30])
 class UpdaterHandoffTest {
   @Test fun foregroundResumesAuthorizedReadyUpdateAfterBackgroundCompletion() = withEngine { engine, journal ->
     engine.snapshot()
