@@ -9,6 +9,7 @@ import type {
   WatchChatMessage,
   WatchChatEvent,
   WatchChatPinnedMessage,
+  WatchChatRaidSignal,
   WatchChatRoomModes,
   WatchChatSocket,
   WatchChatSocketFactory,
@@ -20,10 +21,15 @@ import {
 } from "../domain/chat-room-modes";
 import { parseKickChatEvent } from "../domain/watch-chat-events";
 import { parseKickPinnedMessage } from "../domain/chat-pins";
+import { parseKickRaid } from "../domain/chat-raids";
+import { identifier, object } from "../utils/provider-json";
 import { getBundledBadgeUrl } from "../utils/kick-badge-assets";
 
 const REALTIME_URL = "https://web.kick.com/api/v1/realtime/connection";
 const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 15_000] as const;
+/** Kick sends no launch signal; its web client moves viewers this long after the chat move. */
+const KICK_RAID_HANDOFF_MS = 8_000;
+const KICK_CHAT_MOVE = "App\\Events\\ChatMoveToSupportedChannelEvent";
 
 export async function connectKickGuestChat(input: {
   readonly fetch: typeof globalThis.fetch;
@@ -33,6 +39,7 @@ export async function connectKickGuestChat(input: {
   readonly onEvent?: (event: WatchChatEvent) => void;
   readonly onRoomModes?: (modes: WatchChatRoomModes) => void;
   readonly onPinned?: (pin: WatchChatPinnedMessage | null) => void;
+  readonly onRaid?: (signal: WatchChatRaidSignal) => void;
   readonly onOpen: () => void;
   readonly randomUuid: () => string;
   readonly signal: AbortSignal;
@@ -41,6 +48,9 @@ export async function connectKickGuestChat(input: {
 }): Promise<() => void> {
   if (input.signal.aborted) return () => undefined;
   let chatroomId = "";
+  let channelId = "";
+  let raidSlug = "";
+  let raidTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   let socket: WatchChatSocket | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -65,6 +75,7 @@ export async function connectKickGuestChat(input: {
       if (chatroomId === "") {
         const channelRecord = await readKickChannel(input);
         chatroomId = kickChatroomId(channelRecord);
+        channelId = identifier(object(channelRecord).id);
         const modes = kickChatroomModes(channelRecord);
         if (modes && !disposed && !input.signal.aborted)
           input.onRoomModes?.(modes);
@@ -77,6 +88,8 @@ export async function connectKickGuestChat(input: {
         return;
       }
       const channel = `chatrooms.${chatroomId}.v2`;
+      const raidChannel =
+        input.onRaid && channelId !== "" ? `channel.${channelId}` : null;
       const endpoint = await readKickRealtimeEndpoint(input);
       if (disposed || input.signal.aborted) return;
       const next = input.socketFactory(endpoint);
@@ -100,6 +113,13 @@ export async function connectKickGuestChat(input: {
               data: { auth: "", channel },
             }),
           );
+          if (raidChannel)
+            next.send(
+              JSON.stringify({
+                event: "pusher:subscribe",
+                data: { auth: "", channel: raidChannel },
+              }),
+            );
           return;
         }
         if (frame.event === "pusher:ping") {
@@ -112,6 +132,15 @@ export async function connectKickGuestChat(input: {
             (frame.channel === undefined || frame.channel === channel))
         ) {
           scheduleReconnect(next);
+          return;
+        }
+        if (raidChannel && frame.channel === raidChannel) {
+          if (frame.event === KICK_CHAT_MOVE)
+            void startRaid(
+              typeof frame.data === "string"
+                ? parseJson(frame.data)
+                : frame.data,
+            );
           return;
         }
         if (frame.channel !== channel) return;
@@ -161,8 +190,42 @@ export async function connectKickGuestChat(input: {
       scheduleReconnect(null);
     }
   };
+  const startRaid = async (payload: unknown) => {
+    const move = parseKickRaid(payload, input.target.channelName);
+    if (!move || move.channelName === raidSlug) return;
+    raidSlug = move.channelName;
+    clearTimeout(raidTimer);
+    try {
+      const record = await readKickChannel({
+        ...input,
+        target: { ...input.target, channelName: move.channelName },
+      });
+      const targetId = identifier(object(record).id);
+      if (disposed || input.signal.aborted || targetId === "") return;
+      const { channelName, displayName, avatarUrl, viewers } = move;
+      const raid = {
+        id: `kick:${channelName}`,
+        target: {
+          platform: "kick" as const,
+          channelId: targetId,
+          channelName,
+          displayName,
+          ...(avatarUrl ? { avatarUrl } : {}),
+        },
+        ...(viewers === undefined ? {} : { viewers }),
+      };
+      input.onRaid?.({ kind: "offer", raid });
+      raidTimer = setTimeout(
+        () => input.onRaid?.({ kind: "go", raid }),
+        KICK_RAID_HANDOFF_MS,
+      );
+    } catch {
+      raidSlug = "";
+    }
+  };
   const close = () => {
     disposed = true;
+    clearTimeout(raidTimer);
     if (reconnectTimer !== null) clearTimeout(reconnectTimer);
     reconnectTimer = null;
     const current = socket;

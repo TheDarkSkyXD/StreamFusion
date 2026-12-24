@@ -21,7 +21,10 @@ import type {
   WatchRelated,
   WatchTab,
 } from "../capabilities/watch";
-import type { Platform } from "@streamfusion/core/platform";
+import type {
+  Platform,
+  StreamChannelIdentity,
+} from "@streamfusion/core/platform";
 import { ChatPanel } from "@mobile/features/chat/components/chat-panel";
 import { SubscribedChatPanel } from "@mobile/features/chat/components/subscribed-chat-panel";
 import type { ChatEngagementInlineBindings } from "@mobile/features/engagement/components/chat-engagement-inline";
@@ -61,7 +64,7 @@ export function WatchTabs({
   readonly info: WatchInfo | null;
   readonly onChatRetry?: () => void;
   readonly onModerateMessage?: (message: WatchChatMessage) => void;
-  readonly onOpenRelated: (stream: Stream) => void;
+  readonly onOpenRelated: (channel: StreamChannelIdentity) => void;
   readonly onSelect: (tab: WatchTab) => void;
   readonly platform: Platform;
   readonly recorded?: boolean;
@@ -115,6 +118,7 @@ export function WatchTabs({
           {...(chatTarget === undefined ? {} : { target: chatTarget })}
           {...(onChatRetry === undefined ? {} : { onRetry: onChatRetry })}
           {...(onModerateMessage === undefined ? {} : { onModerateMessage })}
+          onJoinRaid={onOpenRelated}
         />
       ) : null}
       {tab === "info" ? (

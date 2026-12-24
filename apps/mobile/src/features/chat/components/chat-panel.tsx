@@ -43,9 +43,11 @@ import type {
   WatchChatAvailability,
   WatchChatConnectInput,
   WatchChatMessage,
+  WatchChatRaid,
 } from "../capabilities/watch-chat";
 import { ChatMessageRow } from "./chat-message-row";
 import { ChatPinnedBanner } from "./chat-pinned-banner";
+import { ChatRaidBanner } from "./chat-raid-banner";
 import { ChatRoomModesBanner } from "./chat-room-modes-banner";
 import { ChatUserSheet } from "./chat-user-sheet";
 import { DEFAULT_CHAT_DISPLAY_PREFERENCES } from "@mobile/features/settings/domain/chat-display-preferences";
@@ -91,6 +93,7 @@ function ChatPanelBody({
   readOnly = false,
   onRetry,
   onModerateMessage,
+  onJoinRaid,
   presentation,
   testID = "watch-chat",
   title = "Chat",
@@ -104,6 +107,7 @@ function ChatPanelBody({
   readonly readOnly?: boolean;
   readonly onRetry?: () => void;
   readonly onModerateMessage?: (message: WatchChatMessage) => void;
+  readonly onJoinRaid?: (target: WatchChatRaid["target"]) => void;
   readonly presentation?: ChatPresentation;
   readonly testID?: string;
   readonly title?: string;
@@ -453,6 +457,11 @@ function ChatPanelBody({
       ) : null}
       {(chat.kind === "live" || chat.kind === "empty") && chat.pinned ? (
         <ChatPinnedBanner key={chat.pinned.id} pin={chat.pinned} />
+      ) : null}
+      {(chat.kind === "live" || chat.kind === "empty") &&
+      chat.raid &&
+      onJoinRaid ? (
+        <ChatRaidBanner raid={chat.raid} onJoin={onJoinRaid} />
       ) : null}
       <View style={styles.messageViewport}>
         <FlatList

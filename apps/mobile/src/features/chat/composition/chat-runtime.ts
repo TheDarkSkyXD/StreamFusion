@@ -4,6 +4,7 @@ import { createPlatformChatCommands } from "../adapters/platform-chat-commands";
 import { createProviderEmoteReader } from "../adapters/provider-emotes";
 import { createProviderCosmeticsReader } from "../adapters/provider-cosmetics";
 import { DEFAULT_CHAT_DISPLAY_PREFERENCES } from "@mobile/features/settings/domain/chat-display-preferences";
+import { watchTwitchRaids } from "../adapters/twitch-raid-watch";
 import { createRecordedChatReader } from "../adapters/recorded-chat-reader";
 import { createWatchChatSession } from "../adapters/create-watch-chat-session";
 import type { ChatDisplaySettingsSession } from "@mobile/features/settings/capabilities/chat-display-settings";
@@ -50,6 +51,7 @@ export function createChatRuntime(input: {
       fetch: input.fetch,
       randomUuid: input.randomUuid,
       replayReader: createRecordedChatReader(input.fetch),
+      watchTwitchRaids,
       messageLimit: () => input.display?.peek().preferences.messageLimit ?? 100,
       eventPreferences: () =>
         input.display?.peek().preferences ?? DEFAULT_CHAT_DISPLAY_PREFERENCES,

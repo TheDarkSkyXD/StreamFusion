@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
-import type { ChannelIdentity } from "@streamfusion/core/platform";
+import type {
+  ChannelIdentity,
+  StreamChannelIdentity,
+} from "@streamfusion/core/platform";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setPerChannelLiveNotificationPreference } from "@streamfusion/core/follows";
-import type { Stream } from "@streamfusion/core/content";
 import { toSerializedTimestamp } from "@streamfusion/core/activity";
 import type {
   MediaJobCommandName,
@@ -131,7 +133,8 @@ export function WatchRoute({
   readonly following?: FollowingSession;
   readonly onBack?: () => void;
   readonly onOpenChannel?: (target: WatchTarget) => void;
-  readonly onOpenRelated: (stream: Stream) => void;
+  /** Opens another channel, from the related list or a raid leaving this one. */
+  readonly onOpenRelated: (channel: StreamChannelIdentity) => void;
   readonly onOpenSearch?: () => void;
   readonly playerPrefs?: ProductPreferences;
   readonly screen: WatchScreenRuntime;
@@ -208,7 +211,8 @@ function WatchSessionRoute({
   readonly following?: FollowingSession;
   readonly onBack?: () => void;
   readonly onOpenChannel?: (target: WatchTarget) => void;
-  readonly onOpenRelated: (stream: Stream) => void;
+  /** Opens another channel, from the related list or a raid leaving this one. */
+  readonly onOpenRelated: (channel: StreamChannelIdentity) => void;
   readonly playerPrefs?: ProductPreferences;
   readonly screen: WatchScreenRuntime;
   readonly startup: "automatic" | "manual" | "resuming";

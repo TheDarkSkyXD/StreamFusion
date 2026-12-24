@@ -15,6 +15,27 @@ export type WatchChatPinnedMessage = {
   readonly endsAt?: number;
 };
 
+/** A raid leaving the watched channel. `launched` turns true when viewers should move to the target. */
+export type WatchChatRaid = {
+  readonly id: string;
+  readonly target: {
+    readonly platform: Platform;
+    readonly channelId: string;
+    readonly channelName: string;
+    readonly displayName: string;
+    readonly avatarUrl?: string;
+  };
+  readonly viewers?: number;
+  readonly launched: boolean;
+};
+
+export type WatchChatRaidSignal =
+  | {
+      readonly kind: "offer" | "go";
+      readonly raid: Omit<WatchChatRaid, "launched">;
+    }
+  | { readonly kind: "cancel"; readonly id: string };
+
 export type WatchChatBadge = {
   readonly setId: string;
   readonly version: string;
@@ -115,6 +136,7 @@ export type WatchChatAvailability =
       readonly messageMetadataRevision?: number;
       readonly roomModes?: WatchChatRoomModes;
       readonly pinned?: WatchChatPinnedMessage | null;
+      readonly raid?: WatchChatRaid | null;
       readonly historyDetail?: string;
     }
   | {
@@ -126,6 +148,7 @@ export type WatchChatAvailability =
       readonly messageMetadataRevision?: number;
       readonly roomModes?: WatchChatRoomModes;
       readonly pinned?: WatchChatPinnedMessage | null;
+      readonly raid?: WatchChatRaid | null;
       readonly historyDetail?: string;
     }
   | {

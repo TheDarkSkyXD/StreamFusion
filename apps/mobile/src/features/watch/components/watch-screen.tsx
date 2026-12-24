@@ -11,6 +11,7 @@ import {
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useEffect, type ComponentType } from "react";
 import type { Stream } from "@streamfusion/core/content";
+import type { StreamChannelIdentity } from "@streamfusion/core/platform";
 import type {
   MediaJobCommandName,
   MediaJobSnapshot,
@@ -194,7 +195,8 @@ export function WatchScreen({
   readonly onFollow?: () => void;
   readonly onOpenChannel?: () => void;
   readonly onOpenEngagement?: () => void;
-  readonly onOpenRelated: (stream: Stream) => void;
+  /** Opens another channel, from the related list or a raid leaving this one. */
+  readonly onOpenRelated: (channel: StreamChannelIdentity) => void;
   readonly onToggleLiveAlerts?: () => void;
   readonly onRefresh?: () => void;
   readonly onRetry: () => void;
