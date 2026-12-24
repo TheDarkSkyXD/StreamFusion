@@ -41,7 +41,7 @@ vi.mock("react-i18next", () => ({
 
 import { createWatchChatSession } from "../adapters/create-watch-chat-session";
 import { connectKickGuestChat } from "../adapters/kick-guest-pusher";
-import { watchTwitchRaids } from "../adapters/twitch-raid-watch";
+import { watchTwitchHermes } from "../adapters/twitch-hermes-watch";
 import type {
   WatchChatRaid,
   WatchChatRaidSignal,
@@ -144,11 +144,13 @@ describe("raid handoff", () => {
     const wire = socket();
     const urls: string[] = [];
     const seen: WatchChatRaidSignal[] = [];
-    const stop = watchTwitchRaids({
+    let next = 0;
+    const stop = watchTwitchHermes({
       channelId: "115770251",
       login: "opem",
       onRaid: (signal) => seen.push(signal),
-      randomUuid: () => "uuid",
+      onPrediction: () => undefined,
+      randomUuid: () => `uuid-${(next += 1)}`,
       socketFactory: (url) => {
         urls.push(url);
         return wire;
@@ -161,7 +163,7 @@ describe("raid handoff", () => {
     expect(JSON.parse(wire.sent[0] ?? "{}")).toMatchObject({
       type: "subscribe",
       subscribe: {
-        id: "uuid",
+        id: "uuid-1",
         type: "pubsub",
         pubsub: { topic: "raid.115770251" },
       },
@@ -170,7 +172,7 @@ describe("raid handoff", () => {
       data: JSON.stringify({
         type: "notification",
         notification: {
-          subscription: { id: "uuid" },
+          subscription: { id: "uuid-1" },
           pubsub: JSON.stringify(twitchRaid("raid_go_v2")),
         },
       }),
@@ -251,10 +253,11 @@ describe("raid handoff", () => {
   it("publishes raid progress on the chat snapshot once", () => {
     let raidWire: WatchChatSocket | undefined;
     let ircWire: WatchChatSocket | undefined;
+    let next = 0;
     const session = createWatchChatSession({
       fetch: async () => new Response("{}"),
-      randomUuid: () => "uuid",
-      watchTwitchRaids,
+      randomUuid: () => `uuid-${(next += 1)}`,
+      watchTwitchHermes,
       eventPreferences: () => ({
         showUserNotices: true,
         showClearMsg: true,
@@ -283,12 +286,13 @@ describe("raid handoff", () => {
     raidWire?.onmessage?.({
       data: JSON.stringify({ type: "welcome", welcome: {} }),
     });
+    const raidSubscription = JSON.parse(raidWire?.sent[0] ?? "{}").subscribe.id;
     const notify = (type: string) =>
       raidWire?.onmessage?.({
         data: JSON.stringify({
           type: "notification",
           notification: {
-            subscription: { id: "uuid" },
+            subscription: { id: raidSubscription },
             pubsub: JSON.stringify(twitchRaid(type)),
           },
         }),

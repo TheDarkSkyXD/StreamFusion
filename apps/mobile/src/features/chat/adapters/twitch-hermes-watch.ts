@@ -1,8 +1,10 @@
 import type {
+  WatchChatPrediction,
   WatchChatRaidSignal,
   WatchChatSocket,
   WatchChatSocketFactory,
 } from "../capabilities/watch-chat";
+import { parseTwitchPrediction } from "../domain/chat-predictions";
 import { parseTwitchRaid } from "../domain/chat-raids";
 import { object, string } from "../utils/provider-json";
 
@@ -11,13 +13,14 @@ const HERMES_URL =
 const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000] as const;
 
 /**
- * Watches the channel's outgoing raids on Twitch Hermes, which accepts the
- * `raid.<channelId>` topic without sign-in. Returns a stop function.
+ * Watches the channel's outgoing raids and its predictions on Twitch Hermes,
+ * which accepts both topics without sign-in. Returns a stop function.
  */
-export function watchTwitchRaids(input: {
+export function watchTwitchHermes(input: {
   readonly channelId: string;
   readonly login: string;
   readonly onRaid: (signal: WatchChatRaidSignal) => void;
+  readonly onPrediction: (prediction: WatchChatPrediction) => void;
   readonly randomUuid: () => string;
   readonly socketFactory: WatchChatSocketFactory;
 }): () => void {
@@ -46,7 +49,19 @@ export function watchTwitchRaids(input: {
     if (stopped) return;
     const current = input.socketFactory(HERMES_URL);
     socket = current;
-    let subscriptionId = "";
+    const topics = new Map<string, (message: unknown) => void>();
+    const subscribe = (topic: string, read: (message: unknown) => void) => {
+      const id = input.randomUuid();
+      topics.set(id, read);
+      current.send(
+        JSON.stringify({
+          type: "subscribe",
+          id: input.randomUuid(),
+          subscribe: { id, type: "pubsub", pubsub: { topic } },
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    };
     const arm = () => {
       clearTimeout(watchdog);
       watchdog = setTimeout(() => drop(current), keepaliveMs * 2);
@@ -60,19 +75,15 @@ export function watchTwitchRaids(input: {
         if (typeof seconds === "number" && seconds > 0)
           keepaliveMs = seconds * 1_000;
         attempt = 0;
-        subscriptionId = input.randomUuid();
-        current.send(
-          JSON.stringify({
-            type: "subscribe",
-            id: input.randomUuid(),
-            subscribe: {
-              id: subscriptionId,
-              type: "pubsub",
-              pubsub: { topic: `raid.${input.channelId}` },
-            },
-            timestamp: new Date().toISOString(),
-          }),
-        );
+        topics.clear();
+        subscribe(`raid.${input.channelId}`, (message) => {
+          const signal = parseTwitchRaid(message, input.login);
+          if (signal) input.onRaid(signal);
+        });
+        subscribe(`predictions-channel-v1.${input.channelId}`, (message) => {
+          const prediction = parseTwitchPrediction(message);
+          if (prediction) input.onPrediction(prediction);
+        });
         arm();
         return;
       }
@@ -87,13 +98,9 @@ export function watchTwitchRaids(input: {
       if (type !== "notification") return;
       arm();
       const notification = object(frame.notification);
-      if (string(object(notification.subscription).id) !== subscriptionId)
-        return;
-      const signal = parseTwitchRaid(
+      topics.get(string(object(notification.subscription).id))?.(
         parse(string(notification.pubsub)),
-        input.login,
       );
-      if (signal) input.onRaid(signal);
     };
     current.onclose = () => drop(current);
     current.onerror = () => drop(current);

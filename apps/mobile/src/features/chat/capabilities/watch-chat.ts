@@ -29,6 +29,24 @@ export type WatchChatRaid = {
   readonly launched: boolean;
 };
 
+/** A channel points prediction as viewers see it. Times are epoch milliseconds. */
+export type WatchChatPrediction = {
+  readonly id: string;
+  readonly title: string;
+  readonly status: "ACTIVE" | "LOCKED" | "RESOLVED" | "CANCELED";
+  readonly outcomes: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly points: number;
+    readonly users: number;
+  }[];
+  readonly winningOutcomeId: string | null;
+  /** When predictions close, if the platform said. */
+  readonly locksAt: number | null;
+  /** When the prediction resolved or was canceled. */
+  readonly endedAt: number | null;
+};
+
 export type WatchChatRaidSignal =
   | {
       readonly kind: "offer" | "go";
@@ -137,6 +155,7 @@ export type WatchChatAvailability =
       readonly roomModes?: WatchChatRoomModes;
       readonly pinned?: WatchChatPinnedMessage | null;
       readonly raid?: WatchChatRaid | null;
+      readonly prediction?: WatchChatPrediction | null;
       readonly historyDetail?: string;
     }
   | {
@@ -149,6 +168,7 @@ export type WatchChatAvailability =
       readonly roomModes?: WatchChatRoomModes;
       readonly pinned?: WatchChatPinnedMessage | null;
       readonly raid?: WatchChatRaid | null;
+      readonly prediction?: WatchChatPrediction | null;
       readonly historyDetail?: string;
     }
   | {

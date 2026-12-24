@@ -48,6 +48,7 @@ import type {
 import { ChatMessageRow } from "./chat-message-row";
 import { ChatPinnedBanner } from "./chat-pinned-banner";
 import { ChatRaidBanner } from "./chat-raid-banner";
+import { ChatPredictionCard } from "./chat-prediction-card";
 import { ChatRoomModesBanner } from "./chat-room-modes-banner";
 import { ChatUserSheet } from "./chat-user-sheet";
 import { DEFAULT_CHAT_DISPLAY_PREFERENCES } from "@mobile/features/settings/domain/chat-display-preferences";
@@ -462,6 +463,11 @@ function ChatPanelBody({
       chat.raid &&
       onJoinRaid ? (
         <ChatRaidBanner raid={chat.raid} onJoin={onJoinRaid} />
+      ) : null}
+      {(chat.kind === "live" || chat.kind === "empty") &&
+      chat.prediction &&
+      preferences.showPredictions ? (
+        <ChatPredictionCard platform={platform} prediction={chat.prediction} />
       ) : null}
       <View style={styles.messageViewport}>
         <FlatList

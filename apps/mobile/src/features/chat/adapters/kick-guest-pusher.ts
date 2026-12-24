@@ -9,6 +9,7 @@ import type {
   WatchChatMessage,
   WatchChatEvent,
   WatchChatPinnedMessage,
+  WatchChatPrediction,
   WatchChatRaidSignal,
   WatchChatRoomModes,
   WatchChatSocket,
@@ -22,6 +23,7 @@ import {
 import { parseKickChatEvent } from "../domain/watch-chat-events";
 import { parseKickPinnedMessage } from "../domain/chat-pins";
 import { parseKickRaid } from "../domain/chat-raids";
+import { parseKickPrediction } from "../domain/chat-predictions";
 import { identifier, object } from "../utils/provider-json";
 import { getBundledBadgeUrl } from "../utils/kick-badge-assets";
 
@@ -40,6 +42,7 @@ export async function connectKickGuestChat(input: {
   readonly onRoomModes?: (modes: WatchChatRoomModes) => void;
   readonly onPinned?: (pin: WatchChatPinnedMessage | null) => void;
   readonly onRaid?: (signal: WatchChatRaidSignal) => void;
+  readonly onPrediction?: (prediction: WatchChatPrediction) => void;
   readonly onOpen: () => void;
   readonly randomUuid: () => string;
   readonly signal: AbortSignal;
@@ -79,6 +82,7 @@ export async function connectKickGuestChat(input: {
         const modes = kickChatroomModes(channelRecord);
         if (modes && !disposed && !input.signal.aborted)
           input.onRoomModes?.(modes);
+        void readLatestPrediction();
       }
       if (disposed || input.signal.aborted) return;
       if (chatroomId === "") {
@@ -90,6 +94,10 @@ export async function connectKickGuestChat(input: {
       const channel = `chatrooms.${chatroomId}.v2`;
       const raidChannel =
         input.onRaid && channelId !== "" ? `channel.${channelId}` : null;
+      const predictionChannel =
+        input.onPrediction && channelId !== ""
+          ? `predictions-channel-${channelId}`
+          : null;
       const endpoint = await readKickRealtimeEndpoint(input);
       if (disposed || input.signal.aborted) return;
       const next = input.socketFactory(endpoint);
@@ -113,13 +121,14 @@ export async function connectKickGuestChat(input: {
               data: { auth: "", channel },
             }),
           );
-          if (raidChannel)
-            next.send(
-              JSON.stringify({
-                event: "pusher:subscribe",
-                data: { auth: "", channel: raidChannel },
-              }),
-            );
+          for (const extra of [raidChannel, predictionChannel])
+            if (extra)
+              next.send(
+                JSON.stringify({
+                  event: "pusher:subscribe",
+                  data: { auth: "", channel: extra },
+                }),
+              );
           return;
         }
         if (frame.event === "pusher:ping") {
@@ -140,6 +149,20 @@ export async function connectKickGuestChat(input: {
               typeof frame.data === "string"
                 ? parseJson(frame.data)
                 : frame.data,
+            );
+          return;
+        }
+        if (predictionChannel && frame.channel === predictionChannel) {
+          if (
+            frame.event === "PredictionCreated" ||
+            frame.event === "PredictionUpdated"
+          )
+            publishPrediction(
+              object(
+                typeof frame.data === "string"
+                  ? parseJson(frame.data)
+                  : frame.data,
+              ).prediction,
             );
           return;
         }
@@ -188,6 +211,26 @@ export async function connectKickGuestChat(input: {
       next.onclose = () => scheduleReconnect(next);
     } catch {
       scheduleReconnect(null);
+    }
+  };
+  const publishPrediction = (value: unknown) => {
+    const prediction = parseKickPrediction(value);
+    if (prediction && !disposed && !input.signal.aborted)
+      input.onPrediction?.(prediction);
+  };
+  /** A prediction already running when chat opens arrives only through this read. */
+  const readLatestPrediction = async () => {
+    if (!input.onPrediction) return;
+    try {
+      const response = await input.fetch(
+        `${kickPublicChannelUrl(input.target.channelName)}/predictions/latest`,
+        requestInit({ Accept: "application/json" }, input.signal),
+      );
+      if (!response.ok) return;
+      const body: unknown = await response.json();
+      publishPrediction(object(object(body).data).prediction);
+    } catch {
+      // Chat works without a prediction; the next pushed update fills it in.
     }
   };
   const startRaid = async (payload: unknown) => {

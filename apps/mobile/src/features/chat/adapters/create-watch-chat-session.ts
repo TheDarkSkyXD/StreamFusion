@@ -9,6 +9,7 @@ import type {
   WatchChatSocketFactory,
   WatchChatRoomModes,
   WatchChatPinnedMessage,
+  WatchChatPrediction,
   WatchChatRaid,
   WatchChatRaidSignal,
   ChatReplayReader,
@@ -21,7 +22,7 @@ import {
 import { connectKickGuestChat } from "./kick-guest-pusher";
 import { connectTwitchGuestIrc } from "./twitch-guest-irc";
 import { watchTwitchPinnedMessage } from "./twitch-pinned-message";
-import type { watchTwitchRaids } from "./twitch-raid-watch";
+import type { watchTwitchHermes } from "./twitch-hermes-watch";
 import { createRecordedChatSession } from "../domain/recorded-chat-session";
 import { RECORDED_COMMENTS } from "../capabilities/watch-chat";
 import { readWatchChatHistory } from "./watch-chat-history";
@@ -56,8 +57,8 @@ export function createWatchChatSession(input: {
   readonly fetch: typeof globalThis.fetch;
   readonly socketFactory?: WatchChatSocketFactory;
   readonly replayReader?: ChatReplayReader;
-  /** Follows Twitch raids leaving the channel on their own socket. Omit to skip them. */
-  readonly watchTwitchRaids?: typeof watchTwitchRaids;
+  /** Follows Twitch raids and predictions on their own socket. Omit to skip them. */
+  readonly watchTwitchHermes?: typeof watchTwitchHermes;
   readonly messageLimit?: () => number;
   readonly eventPreferences?: () => WatchChatEventPreferences;
   readonly randomUuid: () => string;
@@ -84,7 +85,8 @@ export function createWatchChatSession(input: {
   let pinned: WatchChatPinnedMessage | null | undefined;
   let pinAbort: AbortController | null = null;
   let raid: WatchChatRaid | null = null;
-  let stopRaids: (() => void) | null = null;
+  let prediction: WatchChatPrediction | null = null;
+  let stopHermes: (() => void) | null = null;
   let badgeCatalog: WatchChatBadgeCatalog = new Map();
   let badgeRevision = 0;
   const twitchBadges = createTwitchChannelBadgeCatalogReader(input.fetch);
@@ -140,7 +142,7 @@ export function createWatchChatSession(input: {
   const setSnapshot = (next: WatchChatAvailability) => {
     snapshot =
       next.kind === "live" || next.kind === "empty"
-        ? { ...next, roomModes, pinned: pinned ?? null, raid }
+        ? { ...next, roomModes, pinned: pinned ?? null, raid, prediction }
         : next;
     emit();
   };
@@ -149,8 +151,8 @@ export function createWatchChatSession(input: {
     historyAbort = null;
     pinAbort?.abort();
     pinAbort = null;
-    stopRaids?.();
-    stopRaids = null;
+    stopHermes?.();
+    stopHermes = null;
     clearTimeout(publicationTimer);
     publicationTimer = undefined;
     disposeConnection?.();
@@ -170,6 +172,7 @@ export function createWatchChatSession(input: {
     roomModes = {};
     pinned = undefined;
     raid = null;
+    prediction = null;
     badgeCatalog = new Map();
     badgeRevision += 1;
     replayProjection = undefined;
@@ -376,6 +379,12 @@ export function createWatchChatSession(input: {
       if (snapshot.kind === "live" || snapshot.kind === "empty")
         setSnapshot(snapshot);
     };
+    const onPrediction = (next: WatchChatPrediction) => {
+      if (current !== generation) return;
+      prediction = next;
+      if (snapshot.kind === "live" || snapshot.kind === "empty")
+        setSnapshot(snapshot);
+    };
     const onError = (detail: string) => {
       if (current !== generation) return;
       clearTimeout(publicationTimer);
@@ -406,11 +415,12 @@ export function createWatchChatSession(input: {
         signal: pinAbort.signal,
         onPinned,
       });
-      stopRaids =
-        input.watchTwitchRaids?.({
+      stopHermes =
+        input.watchTwitchHermes?.({
           channelId: target.channelId,
           login: target.channelName,
           onRaid,
+          onPrediction,
           randomUuid: input.randomUuid,
           socketFactory,
         }) ?? null;
@@ -425,6 +435,7 @@ export function createWatchChatSession(input: {
         onRoomModes,
         onPinned,
         onRaid,
+        onPrediction,
         onOpen,
         randomUuid: input.randomUuid,
         signal: abort.signal,
