@@ -145,6 +145,42 @@ internal object TwitchBackupPlaylist {
   fun endDiscontinuitySequence(playlist: String): Long = discontinuitySequence(playlist) +
     playlist.lineSequence().count { it.trim() == "#EXT-X-DISCONTINUITY" }
 
+  /** Drops the segments numbered before [floor] and keeps the tags that apply to later segments. */
+  fun dropBefore(playlist: String, floor: Long): String {
+    val start = sequence(playlist) ?: return playlist
+    if (start >= floor) return playlist
+    var next = start
+    var droppedDiscontinuities = 0L
+    val kept = mutableListOf<String>()
+    val pending = mutableListOf<String>()
+    for (line in playlist.lines()) {
+      val trimmed = line.trim()
+      if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+        pending += line
+        continue
+      }
+      if (next < floor) {
+        droppedDiscontinuities += pending.count { it.trim() == "#EXT-X-DISCONTINUITY" }
+        kept += pending.filterNot { tag -> isSegmentTag(tag.trim()) }
+      } else {
+        kept += pending
+        kept += line
+      }
+      pending.clear()
+      next++
+    }
+    kept += pending
+    val trimmed = kept.joinToString("\n")
+    return if (droppedDiscontinuities == 0L) {
+      trimmed.replace(Regex("(?m)^#EXT-X-MEDIA-SEQUENCE:[0-9]+"), "#EXT-X-MEDIA-SEQUENCE:$floor")
+    } else rebase(trimmed, floor - start, droppedDiscontinuities) ?: playlist
+  }
+
+  private fun isSegmentTag(tag: String): Boolean =
+    tag == "#EXT-X-DISCONTINUITY" || tag == "#EXT-X-GAP" ||
+      listOf("#EXTINF", "#EXT-X-PROGRAM-DATE-TIME", "#EXT-X-BYTERANGE", "#EXT-X-BITRATE", "#EXT-X-PART:")
+        .any(tag::startsWith)
+
   fun rebase(playlist: String, offset: Long, discontinuityOffset: Long): String? {
     val sequence = sequence(playlist) ?: return null
     val rebased = sequence + offset

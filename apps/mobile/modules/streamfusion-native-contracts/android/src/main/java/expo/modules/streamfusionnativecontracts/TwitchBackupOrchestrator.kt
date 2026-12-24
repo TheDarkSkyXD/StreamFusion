@@ -54,8 +54,11 @@ internal class TwitchBackupOrchestrator(
     var cleanSince: Long? = null
     var lastCleanEnd: Long? = null
     var preloaded = false
+    var outputStart: Long? = null
     var outputEnd: Long? = null
     var outputDiscontinuity = 0L
+    var inputEnd: Long? = null
+    var inputAdvance = 0L
     var outputSource = OutputSource.ORIGINAL
     var originalSequenceOffset = 0L
     var originalDiscontinuityOffset = 0L
@@ -83,6 +86,9 @@ internal class TwitchBackupOrchestrator(
     val scope = target?.let { "${it.resolution}:${it.frameRate}:${it.codecs}" } ?: uri
     val quarantineScope = target?.let { "${it.resolution}:${it.frameRate}:${it.codecs}" } ?: "unknown"
     val state = states.getOrPut(scope) { RenditionState() }
+    val inputEnd = TwitchBackupPlaylist.endSequence(playlist)
+    state.inputAdvance = maxOf(0L, (inputEnd ?: 0L) - (state.inputEnd ?: inputEnd ?: 0L))
+    state.inputEnd = inputEnd ?: state.inputEnd
     val moment = now()
     val unsafe = quarantine.observe(quarantineScope, marked, TwitchBackupPlaylist.mediaUrls(playlist, uri))
     if (!unsafe) {
@@ -123,8 +129,8 @@ internal class TwitchBackupOrchestrator(
         state.originalSequenceOffset,
         state.originalDiscontinuityOffset,
       ) ?: playlist
-      recordOutput(state, output)
-      return PlaybackPlaylistFilter.Result(false, output != playlist, "No Twitch ad markers in this playlist.", output)
+      val emitted = emit(state, output)
+      return PlaybackPlaylistFilter.Result(false, emitted != playlist, "No Twitch ad markers in this playlist.", emitted)
     }
 
     state.cleanPolls = 0
@@ -181,23 +187,38 @@ internal class TwitchBackupOrchestrator(
       backup.sequenceOffset,
       backup.discontinuityOffset,
     ) ?: return held(state, backup.playlist, ad, "Verified backup could not be aligned; holding media.")
-    recordOutput(state, output)
-    return PlaybackPlaylistFilter.Result(ad, true, diagnostic, output)
+    return PlaybackPlaylistFilter.Result(ad, true, diagnostic, emit(state, output))
   }
 
-  private fun recordOutput(state: RenditionState, playlist: String) {
-    state.outputEnd = TwitchBackupPlaylist.endSequence(playlist)
-    state.outputDiscontinuity = TwitchBackupPlaylist.endDiscontinuitySequence(playlist)
+  /**
+   * Media3 ignores a refresh whose window starts before the last one, so media that resumes
+   * after a hold starts where the hold ended. A window wholly before that point passes through
+   * untouched, which lets Media3 report a real sequence reset.
+   */
+  private fun emit(state: RenditionState, playlist: String): String {
+    val floor = state.outputStart
+    val start = TwitchBackupPlaylist.sequence(playlist)
+    val end = TwitchBackupPlaylist.endSequence(playlist)
+    if (floor != null && start != null && end != null && start < floor && end <= floor) return playlist
+    val output = if (floor == null) playlist else TwitchBackupPlaylist.dropBefore(playlist, floor)
+    state.outputStart = TwitchBackupPlaylist.sequence(output)
+    state.outputEnd = TwitchBackupPlaylist.endSequence(output)
+    state.outputDiscontinuity = TwitchBackupPlaylist.endDiscontinuitySequence(output)
+    return output
   }
 
-  /** Holds media in a new discontinuity after the last output, as a backup switch does. */
-  private fun held(state: RenditionState, playlist: String, ad: Boolean, diagnostic: String) =
-    PlaybackPlaylistFilter.Result(
-      ad,
-      true,
-      diagnostic,
-      PlaybackPlaylistFilter.holdUnsafeMediaPlaylist(playlist, state.outputDiscontinuity + 1),
-    )
+  /**
+   * Holds media in an empty window past everything already served, moving it forward as Twitch
+   * publishes, so Media3 keeps accepting refreshes instead of reporting a stuck playlist.
+   */
+  private fun held(state: RenditionState, playlist: String, ad: Boolean, diagnostic: String): PlaybackPlaylistFilter.Result {
+    val start = state.outputEnd?.plus(state.inputAdvance) ?: TwitchBackupPlaylist.endSequence(playlist)
+    if (start != null) {
+      state.outputStart = start
+      state.outputEnd = start
+    }
+    return PlaybackPlaylistFilter.Result(ad, true, diagnostic, PlaybackPlaylistFilter.holdUnsafeMediaPlaylist(playlist, start))
+  }
 
   private fun scheduleSearch(state: RenditionState, target: TwitchRendition?) {
     if (channel == null || state.searching || disposed || now() < state.nextRetryAt) return

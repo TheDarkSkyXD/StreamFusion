@@ -51,16 +51,15 @@ class HeldPlaylistTrackerTest {
   @Test fun heldAdPlaylistKeepsTheTrackerRefreshing() {
     val held = PlaybackPlaylistFilter.rewrite(ad, "strip").playlist
     val snapshot = refreshAfterClean(held)
-    assertEquals(101L, snapshot.mediaSequence)
+    assertEquals(103L, snapshot.mediaSequence)
     assertTrue(snapshot.segments.isEmpty())
   }
 
-  @Test fun heldAdPlaylistWithoutADiscontinuitySequenceStopsTheTracker() {
-    val tagless = PlaybackPlaylistFilter.rewrite(ad, "strip").playlist
-      .lines().filterNot { it.startsWith("#EXT-X-DISCONTINUITY-SEQUENCE") }.joinToString("\n")
+  @Test fun anEmptyRefreshInsideTheServedWindowStopsTheTracker() {
+    val overlapping = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:101"
     try {
-      refreshAfterClean(tagless)
-      fail("Media3 accepted an empty overlapping refresh without a discontinuity sequence.")
+      refreshAfterClean(overlapping)
+      fail("Media3 accepted an empty refresh that overlaps the served window.")
     } catch (expected: IOException) {
       assertTrue(expected.toString(), expected.cause is IndexOutOfBoundsException)
     }
@@ -81,7 +80,7 @@ class HeldPlaylistTrackerTest {
       served = second
       shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
       tracker.refreshPlaylist(tracker.multivariantPlaylist!!.mediaPlaylistUrls[0])
-      return await(tracker) { primary?.takeIf { it.mediaSequence == 101L } }
+      return await(tracker) { primary?.takeIf { it.mediaSequence > 100L } }
     } finally {
       tracker.stop()
     }

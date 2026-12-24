@@ -70,15 +70,14 @@ object PlaybackPlaylistFilter {
   /**
    * Desktop-equivalent of holdUnsafeTwitchMediaPlaylist: drop media so the player holds.
    *
-   * The held playlist always declares its discontinuity sequence. Media3 otherwise derives it
-   * from the first segment of a refresh that overlaps the previous one, and an empty refresh
-   * makes that read throw, which permanently stops playlist reloads.
+   * The empty window starts at [mediaSequence], which must be past every segment already served.
+   * Media3 indexes an empty window that starts earlier, which throws and stops playback.
    */
   fun holdUnsafeMediaPlaylist(
     playlist: String,
-    discontinuitySequence: Long = TwitchBackupPlaylist.discontinuitySequence(playlist),
+    mediaSequence: Long? = TwitchBackupPlaylist.endSequence(playlist),
   ): String {
-    val held = playlist
+    return playlist
       .replace("\r", "")
       .split("\n")
       .filter { line ->
@@ -90,9 +89,11 @@ object PlaybackPlaylistFilter {
             mediaBearingTags.none { tag -> trimmed.startsWith(tag) }
         }
       }
-    val declared = "#EXT-X-DISCONTINUITY-SEQUENCE:$discontinuitySequence"
-    val anchor = held.indexOfFirst { it.trim().startsWith("#EXT-X-MEDIA-SEQUENCE:") }
-    return (if (anchor < 0) held + declared else held.toMutableList().apply { add(anchor + 1, declared) })
+      .map { line ->
+        if (mediaSequence != null && line.trim().startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
+          "#EXT-X-MEDIA-SEQUENCE:$mediaSequence"
+        } else line
+      }
       .joinToString("\n")
   }
 

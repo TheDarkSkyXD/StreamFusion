@@ -138,22 +138,90 @@ class TwitchBackupOrchestratorTest {
     assertTrue(transport.cancelled)
   }
 
-  // Media3 1.5.1 reads segments[0] of an empty refresh that lacks a discontinuity sequence and
-  // fails the playlist loader for good, which leaves the player black and later stops playback.
-  @Test fun heldPlaylistsDeclareADiscontinuitySequenceAfterTheLastOutput() {
+  @Test fun anAdBreakWithoutABackupStaysPlayableForMedia3() {
     val orchestrator = TwitchBackupOrchestrator(source, null, FakeTransport(null, null), InlineExecutor())
-    orchestrator.process(source, master)
-    orchestrator.process(media, clean)
-    val held = parseMedia(orchestrator.process(media, ad.replace("SEQUENCE:0", "SEQUENCE:102")).playlist)
-    assertTrue(held.segments.isEmpty())
-    assertTrue(held.hasDiscontinuitySequence)
-    assertEquals(1, held.discontinuitySequence)
-    orchestrator.dispose()
-
-    val unscoped = parseMedia(PlaybackPlaylistFilter.rewrite(ad, "strip").playlist)
-    assertTrue(unscoped.segments.isEmpty())
-    assertTrue(unscoped.hasDiscontinuitySequence)
+    try {
+      orchestrator.process(source, master)
+      val outputs = listOf(
+        twitchWindow(100),
+        twitchWindow(101, adFrom = 104),
+        twitchWindow(102, adFrom = 104),
+        twitchWindow(103, adFrom = 104),
+        twitchWindow(104, adFrom = 104),
+        twitchWindow(108),
+      ).map { orchestrator.process(media, it).playlist }
+      outputs.zipWithNext().forEach { (previous, next) -> assertMedia3Follows(previous, next) }
+      val released = parseMedia(outputs.last())
+      assertEquals(108L, released.mediaSequence)
+      assertEquals(4, released.segments.size)
+    } finally { orchestrator.dispose() }
   }
+
+  @Test fun aReleaseOverlappingTheHoldStartsAfterIt() {
+    val orchestrator = TwitchBackupOrchestrator(source, null, FakeTransport(null, null), InlineExecutor())
+    try {
+      orchestrator.process(source, master)
+      val outputs = listOf(
+        twitchWindow(100),
+        twitchWindow(101, adFrom = 104),
+        twitchWindow(104, adFrom = 104),
+        twitchWindow(106),
+      ).map { orchestrator.process(media, it).playlist }
+      outputs.zipWithNext().forEach { (previous, next) -> assertMedia3Follows(previous, next) }
+      val released = parseMedia(outputs.last())
+      assertEquals(108L, released.mediaSequence)
+      assertEquals(listOf("live108.ts", "live109.ts"), released.segments.map { it.url })
+    } finally { orchestrator.dispose() }
+  }
+
+  @Test fun aBackupFoundDuringAHoldStaysPlayableForMedia3() {
+    var time = 1_000L
+    val transport = FakeTransport(backupMaster, null)
+    val orchestrator = TwitchBackupOrchestrator(source, null, transport, InlineExecutor(), { time })
+    try {
+      orchestrator.process(source, master)
+      val outputs = mutableListOf(
+        orchestrator.process(media, twitchWindow(100)).playlist,
+        orchestrator.process(media, twitchWindow(101, adFrom = 104)).playlist,
+      )
+      transport.backupPlaylist = twitchWindow(200).replace("live", "backup")
+      time += 10_000
+      outputs += orchestrator.process(media, twitchWindow(102, adFrom = 104)).playlist
+      outputs += orchestrator.process(media, twitchWindow(103, adFrom = 104)).playlist
+      assertTrue(outputs.last().contains("backup"))
+      outputs.zipWithNext().forEach { (previous, next) -> assertMedia3Follows(previous, next) }
+    } finally { orchestrator.dispose() }
+  }
+
+  @Test fun theFailClosedHoldStartsAfterItsWindow() {
+    val held = parseMedia(PlaybackPlaylistFilter.rewrite(twitchWindow(101, adFrom = 104), "strip").playlist)
+    assertTrue(held.segments.isEmpty())
+    assertEquals(105L, held.mediaSequence)
+  }
+
+  /**
+   * Media3 keeps its old snapshot unless a refresh is newer, and a player at the live edge asks for
+   * the segment after the last one served. An empty window that starts before that segment crashes
+   * HlsChunkSource; one that starts after it makes the player rejoin the live edge.
+   */
+  private fun assertMedia3Follows(previous: String, next: String) {
+    val before = parseMedia(previous)
+    val after = parseMedia(next)
+    assertTrue("refresh after ${before.mediaSequence} is not newer:\n$next", after.isNewerThan(before))
+    val nextSegment = before.mediaSequence + before.segments.size
+    assertTrue(
+      "a player at ${nextSegment - 1} indexes past the window:\n$next",
+      nextSegment - after.mediaSequence <= after.segments.size,
+    )
+  }
+
+  private fun twitchWindow(start: Long, adFrom: Long = Long.MAX_VALUE) = buildString {
+    append("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:$start\n")
+    for (sequence in start until start + 4) {
+      if (sequence >= adFrom) append("#EXTINF:2.000,Amazon|ad\nad$sequence.ts\n")
+      else append("#EXTINF:2.000,live\nlive$sequence.ts\n")
+    }
+  }.trimEnd()
 
   @Test fun markerDropoutDoesNotReleasePreviouslyBlockedMedia() {
     val transport = FakeTransport(null, null)
@@ -194,7 +262,7 @@ class TwitchBackupOrchestratorTest {
       assertFalse(held.playlist.contains("#EXTINF"))
       val live = orchestrator.process(media, recovered)
       assertFalse(live.adsDetected)
-      assertEquals(recovered, live.playlist)
+      assertEquals(recovered.replace("SEQUENCE:102\n#EXTINF:2.0,live\nsegment102.ts", "SEQUENCE:103"), live.playlist)
     } finally {
       orchestrator.dispose()
     }
@@ -338,8 +406,10 @@ class TwitchBackupOrchestratorTest {
     val held = orchestrator.process(media, clean)
     assertFalse(held.playlist.contains("live100.ts"))
     time += 20_001
-    val recovered = parseMedia(orchestrator.process(media, clean).playlist)
-    assertEquals(104L, recovered.mediaSequence)
+    val recoveredText = orchestrator.process(media, clean).playlist
+    assertMedia3Follows(held.playlist, recoveredText)
+    val recovered = parseMedia(recoveredText)
+    assertEquals(parseMedia(held.playlist).mediaSequence, recovered.mediaSequence)
     assertEquals(2, recovered.discontinuitySequence)
     orchestrator.dispose()
   }
