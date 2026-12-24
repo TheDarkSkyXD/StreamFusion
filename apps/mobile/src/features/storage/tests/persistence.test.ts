@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import nacl from "tweetnacl";
 
-import type { ActivityItem, SerializedTimestamp } from "@streamfusion/core/activity";
+import type {
+  ActivityItem,
+  SerializedTimestamp,
+} from "@streamfusion/core/activity";
 import type {
   ActivityRepository,
   SecureSecretStore,
@@ -209,13 +212,18 @@ class SqliteTestDatabase implements StoreDatabase {
     return Promise.resolve();
   }
 
-  first<T>(source: string, parameters: DatabaseValue[] = []): Promise<T | null> {
+  first<T>(
+    source: string,
+    parameters: DatabaseValue[] = [],
+  ): Promise<T | null> {
     const row = this.database.prepare(source).get(...parameters);
     return Promise.resolve(row === undefined ? null : (row as T));
   }
 
   query<T>(source: string, parameters: DatabaseValue[] = []): Promise<T[]> {
-    return Promise.resolve(this.database.prepare(source).all(...parameters) as T[]);
+    return Promise.resolve(
+      this.database.prepare(source).all(...parameters) as T[],
+    );
   }
 
   run(
@@ -328,6 +336,17 @@ function withCipherDriver(
 }
 
 describe("encrypted store policy", () => {
+  // Activity retention prunes against the clock, so keep it beside the September 2026 fixtures.
+  beforeEach(() => {
+    vi.useFakeTimers({
+      now: Date.parse("2026-09-20T00:00:00.000Z"),
+      toFake: ["Date"],
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("rejects every non-proof cleanup namespace before a driver deletion", async () => {
     const deleted: string[] = [];
     const databaseDriver = withCipherDriver({
@@ -343,7 +362,11 @@ describe("encrypted store policy", () => {
     });
     const secrets = memorySecrets();
 
-    for (const namespace of ["main", "activity-proof-not-a-uuid", "other-proof-11111111-1111-4111-8111-111111111111"]) {
+    for (const namespace of [
+      "main",
+      "activity-proof-not-a-uuid",
+      "other-proof-11111111-1111-4111-8111-111111111111",
+    ]) {
       await expect(
         cleanupMobileStoreNamespace({
           databaseDriver,
@@ -369,17 +392,21 @@ describe("encrypted store policy", () => {
         delete: async () => undefined,
         deleteQuarantines: async () => undefined,
         exists: () => false,
-        open: async (name) => name.includes("cache") ? cache : product,
+        open: async (name) => (name.includes("cache") ? cache : product),
         quarantine: async () => "artifact",
         restore: async () => undefined,
       }),
       random,
       secretStore: memorySecrets(),
     });
-    await expect(runtime.initialize()).resolves.toMatchObject({ kind: "ready" });
+    await expect(runtime.initialize()).resolves.toMatchObject({
+      kind: "ready",
+    });
 
     await expect(runtime.close()).rejects.toThrow("close failed");
-    await expect(runtime.productState.activity.list()).rejects.toThrow("closing");
+    await expect(runtime.productState.activity.list()).rejects.toThrow(
+      "closing",
+    );
     await expect(runtime.close()).resolves.toBeUndefined();
     await expect(runtime.initialize()).rejects.toThrow("closed");
 
@@ -475,7 +502,11 @@ describe("encrypted store policy", () => {
       }),
     ).resolves.toMatchObject({
       kind: "reconciled",
-      item: { eventId: liveAlert.eventId, readAt, title: "ProofStreamer ended again" },
+      item: {
+        eventId: liveAlert.eventId,
+        readAt,
+        title: "ProofStreamer ended again",
+      },
     });
     await expect(afterReinstall.listActivity()).resolves.toEqual([
       expect.objectContaining({ eventId: liveAlert.eventId, readAt }),
@@ -695,7 +726,7 @@ describe("encrypted store policy", () => {
     );
     await runtime.disposableCache.put({
       key: "discovery:top-streams:twitch:all",
-      payload: "{\"streams\":[]}",
+      payload: '{"streams":[]}',
     });
     await expect(
       runtime.disposableCache.get("discovery:top-streams:twitch:all"),
@@ -822,7 +853,9 @@ describe("encrypted store policy", () => {
       exists: (name) => name.endsWith("product.db"),
       open: async (name) => {
         openedCipher.push(name);
-        throw new Error("legacy Product Store must not be opened with SQLCipher");
+        throw new Error(
+          "legacy Product Store must not be opened with SQLCipher",
+        );
       },
       openUnencrypted: async (name) => {
         openedPlain.push(name);
