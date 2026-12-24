@@ -39,7 +39,7 @@
     "miniflare": "5.20260820.0-alpha",
     "prettier": "^3.9.6",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.65.0",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^4.1.10",
     "wrangler": "^4.115.0"
   },
