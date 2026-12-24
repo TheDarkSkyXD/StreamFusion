@@ -370,6 +370,13 @@ export function WatchScreen({
           {...(onFollow === undefined ? {} : { onFollow })}
           {...(onOpenChannel === undefined ? {} : { onOpenChannel })}
           {...(onToggleLiveAlerts === undefined ? {} : { onToggleLiveAlerts })}
+          onWatchLive={() =>
+            onOpenRelated({
+              channelId: target.channelId,
+              channelName: target.channelName,
+              platform: target.platform,
+            })
+          }
         />
       )}
       {pipSurface || fullscreen ? null : (

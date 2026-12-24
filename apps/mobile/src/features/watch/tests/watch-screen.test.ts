@@ -45,6 +45,7 @@ vi.mock("lucide-react-native", () => ({
   ChartNoAxesCombined: "ChartNoAxesCombined",
   ChevronLeft: "ChevronLeft",
   Gauge: "Gauge",
+  Radio: "Radio",
   SlidersHorizontal: "SlidersHorizontal",
   Vote: "Vote",
   ArrowLeft: "ArrowLeft",
@@ -1831,6 +1832,72 @@ describe("watch screen", () => {
       nodes.some((node) => node.props.testID === "watch-info-avatar"),
     ).toBe(true);
   });
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])(
+    "offers Watch Live on a recording when the channel is live (%s)",
+    (isLive, shown) => {
+      const opened: unknown[] = [];
+      const recordedTarget: WatchTarget = {
+        ...target,
+        media: {
+          durationSeconds: 120,
+          id: "video-1",
+          kind: "video",
+          title: "Earlier recording",
+        },
+      };
+      const nodes = descendants(
+        WatchScreen({
+          toolSheet: { active: null, onChange: () => undefined },
+          PlayerSurface: () => null,
+          chat: { detail: "Comments unavailable.", kind: "unavailable" },
+          inspection: {
+            info: {
+              channel: {
+                avatarUrl: null,
+                displayName: "Ada",
+                id: "1",
+                isLive,
+                isPartner: false,
+                isVerified: false,
+                platform: "twitch",
+                username: "ada",
+              },
+              durationSeconds: 120,
+              kind: "recorded",
+              mediaKind: "video",
+              title: "Earlier recording",
+            },
+            related: { kind: "empty" },
+            target: recordedTarget,
+          },
+          onOpenRelated: (channel) => opened.push(channel),
+          onRetry: () => undefined,
+          onSelectTab: () => undefined,
+          playback: { kind: "ready", target: recordedTarget },
+          tab: "info",
+          target: recordedTarget,
+        }),
+      );
+      const watchLive = nodes.find(
+        (node) => node.props.testID === "watch-live-link",
+      );
+      expect(watchLive !== undefined).toBe(shown);
+      if (!watchLive) return;
+      expect(watchLive.props.accessibilityLabel).toBe("Watch Live");
+      watchLive.props.onPress();
+      expect(opened).toEqual([
+        {
+          channelId: target.channelId,
+          channelName: target.channelName,
+          platform: target.platform,
+        },
+      ]);
+    },
+  );
 
   it("renders Twitch-like top channel chrome with avatar name and Follow", () => {
     const followed: string[] = [];

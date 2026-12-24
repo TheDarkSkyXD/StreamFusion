@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Bell, BellOff, Heart } from "lucide-react-native";
+import { Bell, BellOff, Heart, Radio } from "lucide-react-native";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { MobileAvatar } from "@mobile/design/avatar";
@@ -31,6 +31,7 @@ export type WatchChannelCardProps = {
   readonly onFollow?: () => void;
   readonly onOpenChannel?: () => void;
   readonly onToggleLiveAlerts?: () => void;
+  readonly onWatchLive?: () => void;
 };
 
 export function WatchChannelCard({
@@ -45,6 +46,7 @@ export function WatchChannelCard({
   onFollow,
   onOpenChannel,
   onToggleLiveAlerts,
+  onWatchLive,
 }: WatchChannelCardProps) {
   const { t } = useTranslation();
   const name =
@@ -53,6 +55,8 @@ export function WatchChannelCard({
       : target.channelName;
   const channel = info && info.kind !== "unavailable" ? info.channel : null;
   const live = info?.kind === "live" ? info.stream : null;
+  const recordingOfLiveChannel =
+    info?.kind === "recorded" && info.channel.isLive;
   const title =
     info?.kind === "live"
       ? info.stream.title
@@ -191,6 +195,28 @@ export function WatchChannelCard({
               </Text>
               {badges}
             </View>
+          </Pressable>
+        ) : null}
+        {recordingOfLiveChannel && onWatchLive ? (
+          <Pressable
+            accessibilityLabel={t("playback.watchLive")}
+            accessibilityRole="button"
+            hitSlop={4}
+            onPress={onWatchLive}
+            style={({ pressed }) => [
+              styles.action,
+              styles.watchLive,
+              expanded ? null : styles.iconAction,
+              pressed ? styles.pressed : null,
+            ]}
+            testID="watch-live-link"
+          >
+            <Radio color={mobileColors.textPrimary} size={18} />
+            {expanded ? (
+              <Text numberOfLines={1} style={styles.actionLabel}>
+                {t("playback.watchLive")}
+              </Text>
+            ) : null}
           </Pressable>
         ) : null}
         {onFollow ? (
@@ -356,10 +382,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: mobileSpacing.medium,
   },
   expandedAction: { flex: 1, width: 0 },
+  iconAction: { width: 40, paddingHorizontal: 0 },
   follow: { backgroundColor: mobileColors.twitch },
   kickFollow: { backgroundColor: mobileColors.kick },
   followed: { backgroundColor: mobileColors.surfaceMuted },
   notifications: { backgroundColor: mobileColors.surfaceRaised },
+  watchLive: { backgroundColor: mobileColors.danger },
   actionLabel: {
     color: mobileColors.textPrimary,
     fontSize: 14,
