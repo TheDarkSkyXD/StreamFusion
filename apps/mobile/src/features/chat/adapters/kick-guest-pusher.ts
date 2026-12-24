@@ -8,6 +8,7 @@ import type {
   WatchChatConnectInput,
   WatchChatMessage,
   WatchChatEvent,
+  WatchChatPinnedMessage,
   WatchChatRoomModes,
   WatchChatSocket,
   WatchChatSocketFactory,
@@ -18,6 +19,7 @@ import {
   parseKickChatroomUpdate,
 } from "../domain/chat-room-modes";
 import { parseKickChatEvent } from "../domain/watch-chat-events";
+import { parseKickPinnedMessage } from "../domain/chat-pins";
 import { getBundledBadgeUrl } from "../utils/kick-badge-assets";
 
 const REALTIME_URL = "https://web.kick.com/api/v1/realtime/connection";
@@ -30,6 +32,7 @@ export async function connectKickGuestChat(input: {
   readonly onMessage: (message: WatchChatMessage) => void;
   readonly onEvent?: (event: WatchChatEvent) => void;
   readonly onRoomModes?: (modes: WatchChatRoomModes) => void;
+  readonly onPinned?: (pin: WatchChatPinnedMessage | null) => void;
   readonly onOpen: () => void;
   readonly randomUuid: () => string;
   readonly signal: AbortSignal;
@@ -137,6 +140,15 @@ export async function connectKickGuestChat(input: {
         if (frame.event === "App\\Events\\ChatroomUpdatedEvent") {
           const modes = parseKickChatroomUpdate(payload);
           if (modes) input.onRoomModes?.(modes);
+          return;
+        }
+        if (frame.event === "App\\Events\\PinnedMessageCreatedEvent") {
+          const pin = parseKickPinnedMessage(payload);
+          if (pin) input.onPinned?.(pin);
+          return;
+        }
+        if (frame.event === "App\\Events\\PinnedMessageDeletedEvent") {
+          input.onPinned?.(null);
           return;
         }
         if (typeof frame.event !== "string") return;

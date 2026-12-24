@@ -8,6 +8,7 @@ import type {
   WatchChatSession,
   WatchChatSocketFactory,
   WatchChatRoomModes,
+  WatchChatPinnedMessage,
   ChatReplayReader,
 } from "../capabilities/watch-chat";
 import { appendWatchChatMessage } from "../domain/watch-chat-messages";
@@ -17,6 +18,7 @@ import {
 } from "../domain/twitch-global-badge-catalog";
 import { connectKickGuestChat } from "./kick-guest-pusher";
 import { connectTwitchGuestIrc } from "./twitch-guest-irc";
+import { watchTwitchPinnedMessage } from "./twitch-pinned-message";
 import { createRecordedChatSession } from "../domain/recorded-chat-session";
 import { RECORDED_COMMENTS } from "../capabilities/watch-chat";
 import { readWatchChatHistory } from "./watch-chat-history";
@@ -74,6 +76,8 @@ export function createWatchChatSession(input: {
   let generation = 0;
   let attached: WatchChatConnectInput | null = null;
   let roomModes: WatchChatRoomModes = {};
+  let pinned: WatchChatPinnedMessage | null | undefined;
+  let pinAbort: AbortController | null = null;
   let badgeCatalog: WatchChatBadgeCatalog = new Map();
   let badgeRevision = 0;
   const twitchBadges = createTwitchChannelBadgeCatalogReader(input.fetch);
@@ -129,13 +133,15 @@ export function createWatchChatSession(input: {
   const setSnapshot = (next: WatchChatAvailability) => {
     snapshot =
       next.kind === "live" || next.kind === "empty"
-        ? { ...next, roomModes }
+        ? { ...next, roomModes, pinned: pinned ?? null }
         : next;
     emit();
   };
   const disconnect = () => {
     historyAbort?.abort();
     historyAbort = null;
+    pinAbort?.abort();
+    pinAbort = null;
     clearTimeout(publicationTimer);
     publicationTimer = undefined;
     disposeConnection?.();
@@ -153,6 +159,7 @@ export function createWatchChatSession(input: {
     recentModeration = [];
     historyDetail = undefined;
     roomModes = {};
+    pinned = undefined;
     badgeCatalog = new Map();
     badgeRevision += 1;
     replayProjection = undefined;
@@ -341,6 +348,12 @@ export function createWatchChatSession(input: {
       if (snapshot.kind === "live" || snapshot.kind === "empty")
         setSnapshot(snapshot);
     };
+    const onPinned = (pin: WatchChatPinnedMessage | null) => {
+      if (current !== generation) return;
+      pinned = pin;
+      if (snapshot.kind === "live" || snapshot.kind === "empty")
+        setSnapshot(snapshot);
+    };
     const onError = (detail: string) => {
       if (current !== generation) return;
       clearTimeout(publicationTimer);
@@ -364,6 +377,13 @@ export function createWatchChatSession(input: {
         socketFactory,
         target,
       });
+      pinAbort = new AbortController();
+      watchTwitchPinnedMessage({
+        fetch: input.fetch,
+        login: target.channelName,
+        signal: pinAbort.signal,
+        onPinned,
+      });
     } else {
       const abort = new AbortController();
       void connectKickGuestChat({
@@ -373,6 +393,7 @@ export function createWatchChatSession(input: {
         onMessage,
         onEvent,
         onRoomModes,
+        onPinned,
         onOpen,
         randomUuid: input.randomUuid,
         signal: abort.signal,
@@ -404,6 +425,8 @@ export function createWatchChatSession(input: {
       }).then((history) => {
         if (current !== generation || abort.signal.aborted) return;
         historyAbort = null;
+        if (history.kind === "loaded" && history.pinned && pinned === undefined)
+          onPinned(history.pinned);
         if (history.kind === "unavailable") {
           historyDetail = history.detail;
           if (snapshot.kind === "live" || snapshot.kind === "empty") {

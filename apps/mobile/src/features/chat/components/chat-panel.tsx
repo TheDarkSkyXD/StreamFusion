@@ -45,6 +45,7 @@ import type {
   WatchChatMessage,
 } from "../capabilities/watch-chat";
 import { ChatMessageRow } from "./chat-message-row";
+import { ChatPinnedBanner } from "./chat-pinned-banner";
 import { ChatRoomModesBanner } from "./chat-room-modes-banner";
 import { ChatUserSheet } from "./chat-user-sheet";
 import { DEFAULT_CHAT_DISPLAY_PREFERENCES } from "@mobile/features/settings/domain/chat-display-preferences";
@@ -449,6 +450,9 @@ function ChatPanelBody({
         >
           {chat.historyDetail}
         </Text>
+      ) : null}
+      {(chat.kind === "live" || chat.kind === "empty") && chat.pinned ? (
+        <ChatPinnedBanner key={chat.pinned.id} pin={chat.pinned} />
       ) : null}
       <View style={styles.messageViewport}>
         <FlatList

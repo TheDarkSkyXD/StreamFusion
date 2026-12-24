@@ -1,14 +1,20 @@
 import type {
   WatchChatConnectInput,
   WatchChatMessage,
+  WatchChatPinnedMessage,
 } from "../capabilities/watch-chat";
+import { parseKickPinnedMessage } from "../domain/chat-pins";
 import { kickPublicChannelUrl } from "@mobile/features/discovery/adapters/kick/kick-public-catalog";
 import { parseTwitchChatEvent } from "../domain/watch-chat-events";
 import { parseKickChatFrame } from "../domain/watch-chat-messages";
 import { getBundledBadgeUrl } from "../utils/kick-badge-assets";
 
 export type WatchChatHistoryResult =
-  | { readonly kind: "loaded"; readonly messages: readonly WatchChatMessage[] }
+  | {
+      readonly kind: "loaded";
+      readonly messages: readonly WatchChatMessage[];
+      readonly pinned?: WatchChatPinnedMessage;
+    }
   | { readonly kind: "unavailable"; readonly detail: string };
 
 export async function readWatchChatHistory(input: {
@@ -70,8 +76,12 @@ export async function readWatchChatHistory(input: {
     const body: unknown = await response.json();
     const raw = property(property(body, "data"), "messages");
     if (!Array.isArray(raw)) return unavailable(input.target);
+    const pinned = parseKickPinnedMessage(
+      property(property(body, "data"), "pinned_message"),
+    );
     return {
       kind: "loaded",
+      ...(pinned ? { pinned } : {}),
       messages: raw
         .slice(0, limit)
         .reverse()

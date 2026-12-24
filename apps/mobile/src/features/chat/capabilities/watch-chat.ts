@@ -4,6 +4,17 @@ import type { Platform } from "@streamfusion/core/platform";
 /** Active chat-room restrictions. A missing key means the platform has not reported that mode. */
 export type WatchChatRoomModes = ChatRoomStatePatch["patch"];
 
+/** The channel pin shown above chat. A pin without `endsAt` stays until it is removed. */
+export type WatchChatPinnedMessage = {
+  readonly id: string;
+  readonly displayName: string;
+  readonly username?: string;
+  readonly color?: string;
+  readonly text: string;
+  readonly pinnedBy?: string;
+  readonly endsAt?: number;
+};
+
 export type WatchChatBadge = {
   readonly setId: string;
   readonly version: string;
@@ -103,6 +114,7 @@ export type WatchChatAvailability =
       readonly moderationEvents?: readonly WatchChatModeration[];
       readonly messageMetadataRevision?: number;
       readonly roomModes?: WatchChatRoomModes;
+      readonly pinned?: WatchChatPinnedMessage | null;
       readonly historyDetail?: string;
     }
   | {
@@ -113,6 +125,7 @@ export type WatchChatAvailability =
       readonly moderationEvents?: readonly WatchChatModeration[];
       readonly messageMetadataRevision?: number;
       readonly roomModes?: WatchChatRoomModes;
+      readonly pinned?: WatchChatPinnedMessage | null;
       readonly historyDetail?: string;
     }
   | {
