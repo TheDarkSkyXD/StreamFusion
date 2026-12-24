@@ -19,7 +19,11 @@ export function createPlatformChatCommands(input: {
           : ["chat:write", "channel:read"]),
       ]);
       return access.kind === "ready"
-        ? { allowed: true, detail: `Chatting as ${access.username}.` }
+        ? {
+            allowed: true,
+            detail: `Chatting as ${access.username}.`,
+            username: access.username,
+          }
         : { allowed: false, detail: access.detail };
     },
     async send(target, text, replyId, signal) {

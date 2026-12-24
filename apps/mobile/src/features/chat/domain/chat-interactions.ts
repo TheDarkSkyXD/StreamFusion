@@ -65,7 +65,11 @@ export function createChatInteractions(
     const current = generation;
     if (!target) return;
     if (recorded) {
-      update({ access: "blocked", detail: "Recorded chat is read-only." });
+      update({
+        access: "blocked",
+        detail: "Recorded chat is read-only.",
+        viewerUsername: undefined,
+      });
       return;
     }
     try {
@@ -74,12 +78,14 @@ export function createChatInteractions(
         update({
           access: result.allowed ? "ready" : "blocked",
           detail: result.detail,
+          viewerUsername: result.allowed ? result.username : undefined,
         });
     } catch {
       if (current === generation)
         update({
           access: "blocked",
           detail: "Chat access could not be verified. Reconnect your account.",
+          viewerUsername: undefined,
         });
     }
   };

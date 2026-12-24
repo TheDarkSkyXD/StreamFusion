@@ -25,6 +25,7 @@ import { MobileIconButton } from "@mobile/design/icon-button";
 import { MobileBottomSheet } from "@mobile/design/bottom-sheet";
 import { MobileTextField } from "@mobile/design/text-input";
 import { MobileEmoteImage } from "@mobile/design/emote-image";
+import { MobileFilterChip } from "@mobile/design/chip";
 import {
   mobileColors,
   mobileRadii,
@@ -48,6 +49,11 @@ import { ChatRoomModesBanner } from "./chat-room-modes-banner";
 import { ChatUserSheet } from "./chat-user-sheet";
 import { DEFAULT_CHAT_DISPLAY_PREFERENCES } from "@mobile/features/settings/domain/chat-display-preferences";
 import { selectQuickEmotes } from "../domain/quick-emotes";
+import {
+  completeMention,
+  mentionRange,
+  mentionSuggestions,
+} from "../domain/chat-mentions";
 import { applyWatchChatModeration } from "../domain/apply-watch-chat-moderation";
 
 const READ_ONLY: ChatInteractionView = {
@@ -119,6 +125,7 @@ function ChatPanelBody({
   const preferences =
     view.displayPreferences ?? DEFAULT_CHAT_DISPLAY_PREFERENCES;
   const [draft, setDraft] = useState("");
+  const [cursor, setCursor] = useState<number | null>(null);
   const input = useRef<TextInput>(null);
   const [sendNotice, setSendNotice] = useState<string | null>(null);
   const composerEpoch = useRef(0);
@@ -249,6 +256,28 @@ function ChatPanelBody({
       setSendNotice(`Message to ${channelName}: ${result.detail}`);
     input.current?.focus();
   };
+  const mention =
+    view.access === "ready"
+      ? mentionRange(draft, cursor ?? draft.length)
+      : null;
+  const mentionQuery = mention?.query ?? null;
+  const mentionChoices = useMemo(
+    () =>
+      mentionQuery === null
+        ? []
+        : mentionSuggestions(messages, mentionQuery, view.viewerUsername),
+    [mentionQuery, messages, view.viewerUsername],
+  );
+  const chooseMention = (username: string) => {
+    if (!mention) return;
+    const next = completeMention(draft, mention, username);
+    setDraft(next.text);
+    setCursor(next.cursor);
+    input.current?.focus();
+    requestAnimationFrame(() =>
+      input.current?.setSelection?.(next.cursor, next.cursor),
+    );
+  };
   const matches = useMemo(
     () =>
       picker
@@ -269,6 +298,7 @@ function ChatPanelBody({
         preferences={preferences}
         cosmetics={item.userId ? view.cosmetics?.get(item.userId) : undefined}
         roleBadges={view.cosmeticRoleBadges}
+        viewerUsername={view.viewerUsername}
         onSelect={(message) => {
           cancelFollow();
           overlayRef.current = true;
@@ -283,6 +313,7 @@ function ChatPanelBody({
       preferences,
       view.cosmetics,
       view.cosmeticRoleBadges,
+      view.viewerUsername,
       cancelFollow,
     ],
   );
@@ -574,8 +605,7 @@ function ChatPanelBody({
               >{`Replying to ${reply.displayName}. Tap to cancel.`}</Text>
             </Pressable>
           ) : null}
-          {(chat.kind === "live" || chat.kind === "empty") &&
-          chat.roomModes ? (
+          {(chat.kind === "live" || chat.kind === "empty") && chat.roomModes ? (
             <ChatRoomModesBanner modes={chat.roomModes} />
           ) : null}
           <Text accessibilityLiveRegion="polite" style={mobileType.caption}>
@@ -688,6 +718,26 @@ function ChatPanelBody({
               </View>
             </MobileBottomSheet>
           ) : null}
+          {mentionChoices.length ? (
+            <ScrollView
+              horizontal
+              keyboardShouldPersistTaps="always"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.mentions}
+              testID="chat-mention-suggestions"
+            >
+              {mentionChoices.map((choice) => (
+                <MobileFilterChip
+                  key={choice.username}
+                  accessibilityLabel={`Mention ${choice.displayName}`}
+                  label={`@${choice.displayName}`}
+                  selected={false}
+                  onPress={() => chooseMention(choice.username)}
+                  testID={`chat-mention-${choice.username}`}
+                />
+              ))}
+            </ScrollView>
+          ) : null}
           <View style={styles.actions}>
             <MobileIconButton
               label={picker ? "Close emotes" : "Open emotes"}
@@ -711,7 +761,13 @@ function ChatPanelBody({
               }
               placeholderTextColor={mobileColors.textSecondary}
               value={draft}
-              onChangeText={setDraft}
+              onChangeText={(text) => {
+                setDraft(text);
+                setCursor(null);
+              }}
+              onSelectionChange={(event) =>
+                setCursor(event.nativeEvent.selection.end)
+              }
               style={styles.input}
               testID="chat-draft"
             />
@@ -761,6 +817,7 @@ const styles = StyleSheet.create({
   },
   emote: { width: 28, height: 28 },
   quickEmotes: { flexDirection: "row", gap: mobileSpacing.xSmall },
+  mentions: { flexDirection: "row", gap: mobileSpacing.xSmall },
   quickEmoteChoice: {
     width: 48,
     height: 48,

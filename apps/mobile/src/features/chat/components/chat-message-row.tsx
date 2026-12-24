@@ -13,6 +13,7 @@ import type {
   ChatUserCosmetics,
 } from "../capabilities/chat-interactions";
 import type { WatchChatMessage } from "../capabilities/watch-chat";
+import { mentionsUser } from "../domain/chat-mentions";
 import { resolveMessageParts } from "../domain/message-parts";
 import { formatMessageTimestamp } from "../domain/message-timestamp";
 import { resolveChatUsernameColor } from "../domain/resolve-chat-username-color";
@@ -32,6 +33,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   roleBadges,
   onSelect,
   selectOnPress = false,
+  viewerUsername,
 }: {
   readonly message: WatchChatMessage;
   readonly platform: Platform;
@@ -41,6 +43,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   readonly roleBadges?: readonly ChatCosmeticBadge[] | undefined;
   readonly onSelect: (message: WatchChatMessage) => void;
   readonly selectOnPress?: boolean;
+  readonly viewerUsername?: string | undefined;
 }) {
   const { t } = useTranslation();
   const font = {
@@ -134,6 +137,11 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   );
   const highlight =
     !notice && message.firstMessage && preferences.firstMsgHighlight;
+  const mention =
+    !notice && !deleted && mentionsUser(message.text, viewerUsername);
+  const viewerMention = viewerUsername
+    ? `@${viewerUsername.toLowerCase()}`
+    : null;
   const framedDeletion =
     deleted &&
     preferences.deletedMessageDisplay !== "message" &&
@@ -146,7 +154,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
     <View
       style={[
         styles.wrapper,
-        highlight || notice || framedDeletion ? styles.highlight : null,
+        highlight || mention || notice || framedDeletion
+          ? styles.highlight
+          : null,
       ]}
       testID={`watch-chat-row-${message.id}`}
     >
@@ -155,6 +165,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           {t("settings.firstMessageFromANewChatter", {
             defaultValue: "First message from a new chatter",
           })}
+        </Text>
+      ) : null}
+      {mention ? (
+        <Text
+          style={styles.eventLabel}
+          testID={`watch-chat-mention-${message.id}`}
+        >
+          {t("chat.mention")}
         </Text>
       ) : null}
       {deleted && preferences.deletedMessageDisplay !== "message" ? (
@@ -283,6 +301,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   styles.messageText,
                   font,
                   deleted ? styles.deleted : null,
+                  mention && word.trimEnd().toLowerCase() === viewerMention
+                    ? styles.mention
+                    : null,
                 ]}
               >
                 {word}
@@ -394,5 +415,6 @@ const styles = StyleSheet.create({
   },
   timestamp: { ...mobileType.caption, color: mobileColors.textSecondary },
   messageText: { ...mobileType.body, color: mobileColors.textPrimary },
+  mention: { fontWeight: "700" },
   badge: { width: 18, height: 18 },
 });

@@ -100,6 +100,8 @@ export type ChatInteractionView = {
   readonly displayPreferences?: ChatDisplayPreferences;
   readonly access: "checking" | "ready" | "blocked";
   readonly detail: string;
+  /** Login of the signed-in account once chat access is ready. */
+  readonly viewerUsername?: string | undefined;
   readonly sending: boolean;
   readonly emotes: readonly ChatEmote[];
   readonly recentEmotes: readonly ChatEmoteIdentity[];
@@ -111,9 +113,11 @@ export type ChatInteractionView = {
 };
 
 export interface ChatCommands {
-  access(
-    target: WatchChatConnectInput,
-  ): Promise<{ readonly allowed: boolean; readonly detail: string }>;
+  access(target: WatchChatConnectInput): Promise<{
+    readonly allowed: boolean;
+    readonly detail: string;
+    readonly username?: string;
+  }>;
   subscribe(listener: () => void): () => void;
   send(
     target: WatchChatConnectInput,

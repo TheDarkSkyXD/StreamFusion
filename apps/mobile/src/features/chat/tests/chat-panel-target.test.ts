@@ -430,6 +430,28 @@ afterEach(() => {
   scrollToHistory.mockClear();
 });
 
+describe("chat mention completion", () => {
+  it("offers recent chatters for an @word and completes the draft", async () => {
+    const panel = renderPanel(
+      chatCommands(async () => ({ kind: "sent", messageId: "sent" })),
+    );
+    try {
+      await panel.render(channelA);
+      await vi.waitFor(() => expect(panel.sendDisabled()).toBe(true));
+      await panel.type("chat-draft", "hey @al");
+      await panel.press('[data-testid="chat-mention-alpha-viewer"]');
+      expect(panel.draft()).toBe("hey @alpha-viewer ");
+      expect(
+        panel.container.querySelector(
+          '[data-testid="chat-mention-suggestions"]',
+        ),
+      ).toBeNull();
+    } finally {
+      await panel.unmount();
+    }
+  });
+});
+
 describe("chat panel target identity", () => {
   it("sends a Kick quick emote immediately while preserving the draft and reply", async () => {
     const delivery = vi.fn<ChatCommands["send"]>(async () => ({
