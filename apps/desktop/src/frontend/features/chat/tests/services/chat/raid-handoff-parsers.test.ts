@@ -10,7 +10,7 @@ const twitchSource = {
 } as const;
 const kickSource = {
   platform: "kick",
-  broadcasterUserId: "source-2",
+  channelId: "source-2",
   channelSlug: "source",
 } as const;
 

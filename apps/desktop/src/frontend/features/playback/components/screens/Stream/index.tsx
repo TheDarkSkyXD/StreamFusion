@@ -21,6 +21,7 @@ import { StreamRecordingControl } from "@/features/media-library/components/reco
 import { StreamInfo } from "@/features/playback/components/stream-info";
 import { RaidHandoffPopup } from "@/features/playback/components/raid-handoff/raid-handoff-popup";
 import { useRaidHandoff } from "@/features/playback/components/hooks/use-raid-handoff";
+import { raidSourceForChannel } from "@/features/playback/domain/raid-source";
 import { useChatDisplay } from "@/features/settings/components/hooks/use-chat-display";
 import { KickLoadingSpinner, TwitchLoadingSpinner } from "@/components/ui/loading-spinner";
 import { useChannelByUsername } from "@/features/discovery/components/hooks/queries/useChannels";
@@ -171,20 +172,13 @@ export function StreamPage() {
 
     return { ...detailChannelData, displayName: visibleDisplayName };
   }, [detailChannelData, visibleDisplayName]);
-  const raidSource = useMemo<RaidSource | null>(() => {
-    if (!detailChannelData?.id) return null;
-    if (routePlatform === "twitch") {
-      return {
-        platform: "twitch",
-        channelId: detailChannelData.id,
-        channelSlug: channelName,
-      };
-    }
-    const broadcasterUserId = detailChannelData.kickUserId || detailChannelData.id;
-    return broadcasterUserId
-      ? { platform: "kick", broadcasterUserId, channelSlug: channelName }
-      : null;
-  }, [channelName, detailChannelData, routePlatform]);
+  const raidSource = useMemo(
+    () =>
+      detailChannelData?.id
+        ? raidSourceForChannel(routePlatform, detailChannelData, channelName)
+        : null,
+    [channelName, detailChannelData, routePlatform]
+  );
   const isRaidSourceCurrent = useCallback(
     (source: RaidSource) =>
       source.platform === routePlatform &&

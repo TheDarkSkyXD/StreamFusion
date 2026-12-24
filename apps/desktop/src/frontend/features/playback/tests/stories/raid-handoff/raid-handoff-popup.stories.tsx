@@ -63,7 +63,7 @@ export const KickCountdown: Story = {
       offer: {
         sessionId: "story-kick",
         platform: "kick",
-        source: { platform: "kick", broadcasterUserId: "1", channelSlug: "source" },
+        source: { platform: "kick", channelId: "1", channelSlug: "source" },
         target: { platform: "kick", channelSlug: "target", displayName: "TargetStreamer" },
         audience: { kind: "target-viewers", count: 12_304 },
         progress: {

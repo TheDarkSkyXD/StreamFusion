@@ -30,7 +30,8 @@ export interface TwitchRaidSource {
 
 export interface KickRaidSource {
   platform: "kick";
-  broadcasterUserId: string;
+  /** Kick channel record id; raids arrive on `channel.{channelId}`. */
+  channelId: string;
   channelSlug: string;
 }
 
@@ -119,21 +120,10 @@ export type RaidHandoffState =
 export function raidSourcesMatch(left: RaidSource, right: RaidSource): boolean {
   if (left.platform !== right.platform) return false;
 
-  if (left.platform === "twitch" && right.platform === "twitch") {
-    return (
-      left.channelId === right.channelId &&
-      normalizeRaidChannelSlug(left.channelSlug) === normalizeRaidChannelSlug(right.channelSlug)
-    );
-  }
-
-  if (left.platform === "kick" && right.platform === "kick") {
-    return (
-      left.broadcasterUserId === right.broadcasterUserId &&
-      normalizeRaidChannelSlug(left.channelSlug) === normalizeRaidChannelSlug(right.channelSlug)
-    );
-  }
-
-  return false;
+  return (
+    left.channelId === right.channelId &&
+    normalizeRaidChannelSlug(left.channelSlug) === normalizeRaidChannelSlug(right.channelSlug)
+  );
 }
 
 export function normalizeRaidChannelSlug(value: string): string {

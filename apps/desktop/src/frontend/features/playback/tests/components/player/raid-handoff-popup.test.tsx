@@ -10,7 +10,7 @@ function kickModel(overrides: Partial<RaidHandoffPopupModel> = {}): RaidHandoffP
     offer: {
       sessionId: "kick-raid-1",
       platform: "kick",
-      source: { platform: "kick", broadcasterUserId: "1", channelSlug: "source" },
+      source: { platform: "kick", channelId: "1", channelSlug: "source" },
       target: { platform: "kick", channelSlug: "target", displayName: "Target" },
       audience: { kind: "target-viewers", count: 1_234 },
       progress: {

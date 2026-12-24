@@ -8,6 +8,7 @@ import { KickLivePlayer } from "@/features/playback/components/player/kick/kick-
 import { TwitchLivePlayer } from "@/features/playback/components/player/twitch/twitch-live-player";
 import { RaidHandoffPopup } from "@/features/playback/components/raid-handoff/raid-handoff-popup";
 import { useRaidHandoff } from "@/features/playback/components/hooks/use-raid-handoff";
+import { raidSourceForChannel } from "@/features/playback/domain/raid-source";
 import { useTwitchLiveRecovery } from "@/features/playback/components/player/hooks/use-twitch-live-recovery";
 import type { PlayerError } from "@/features/playback/capabilities/media-types";
 import { Button } from "@/components/ui/button";
@@ -121,16 +122,13 @@ export function StreamSlot({
 
   // Fetch channel data to get offline banner, avatar, and display name
   const { data: channelData } = useChannelByUsername(playbackActive ? channelName : "", platform);
-  const raidSource = useMemo<RaidSource | null>(() => {
-    if (!playbackActive || !channelData?.id) return null;
-    if (platform === "twitch") {
-      return { platform: "twitch", channelId: channelData.id, channelSlug: channelName };
-    }
-    const broadcasterUserId = channelData.kickUserId || channelData.id;
-    return broadcasterUserId
-      ? { platform: "kick", broadcasterUserId, channelSlug: channelName }
-      : null;
-  }, [channelData, channelName, platform, playbackActive]);
+  const raidSource = useMemo(
+    () =>
+      playbackActive && channelData?.id
+        ? raidSourceForChannel(platform, channelData, channelName)
+        : null,
+    [channelData, channelName, platform, playbackActive]
+  );
   const isRaidSourceCurrent = useCallback(
     (source: RaidSource) => {
       const current = useMultiStreamStore
@@ -243,9 +241,11 @@ export function StreamSlot({
 
   const handleRetryClick = () => {
     setRetryAffordance(false);
-    getSlotController()?.requestRetry(streamId).catch(() => {
-      /* main will surface the failure in its own log */
-    });
+    getSlotController()
+      ?.requestRetry(streamId)
+      .catch(() => {
+        /* main will surface the failure in its own log */
+      });
   };
 
   return (

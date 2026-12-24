@@ -24,7 +24,7 @@ const twitchOffer: TwitchRaidOffer = {
 const kickOffer: KickRaidOffer = {
   sessionId: "kick-raid-1",
   platform: "kick",
-  source: { platform: "kick", broadcasterUserId: "3", channelSlug: "source" },
+  source: { platform: "kick", channelId: "3", channelSlug: "source" },
   target: { platform: "kick", channelSlug: "target", displayName: "Target" },
   audience: { kind: "target-viewers", count: 100 },
   progress: {

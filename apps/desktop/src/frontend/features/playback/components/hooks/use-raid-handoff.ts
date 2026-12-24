@@ -212,6 +212,6 @@ function formatRaidAudience(offer: RaidOffer): string | undefined {
 }
 
 function raidSourceIdentity(source: RaidSource): string {
-  const providerId = source.platform === "twitch" ? source.channelId : source.broadcasterUserId;
+  const providerId = source.channelId;
   return `${source.platform}:${providerId}:${normalizeRaidChannelSlug(source.channelSlug)}`;
 }

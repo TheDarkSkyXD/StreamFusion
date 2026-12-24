@@ -233,7 +233,7 @@ function startKickWatch(source: KickRaidSource, publishEvent: RaidHandoffListene
     if (!channel) return;
     channel.unbind(eventName, handleMove);
     if (subscribedPusher && canSendPusherFrames(subscribedPusher)) {
-      subscribedPusher.unsubscribe(`channel.${source.broadcasterUserId}`);
+      subscribedPusher.unsubscribe(`channel.${source.channelId}`);
     }
     channel = null;
     subscribedPusher = null;
@@ -243,7 +243,7 @@ function startKickWatch(source: KickRaidSource, publishEvent: RaidHandoffListene
     if (released || contractBroken) return;
     const rawTargetSlug = readKickTargetSlug(raw);
     if (activeSessionId && rawTargetSlug && rawTargetSlug === activeTargetSlug) return;
-    const sessionId = `kick:${source.broadcasterUserId}:${Date.now()}`;
+    const sessionId = `kick:${source.channelId}:${Date.now()}`;
     const result = parseKickRaidNotification(eventName, raw, source, Date.now(), sessionId);
     if (result.kind === "ignored") return;
     if (result.kind === "contract-mismatch") {
@@ -266,7 +266,7 @@ function startKickWatch(source: KickRaidSource, publishEvent: RaidHandoffListene
     const pusher = getKickPusher();
     if (!pusher || !canSendPusherFrames(pusher)) return;
     subscribedPusher = pusher;
-    channel = pusher.subscribe(`channel.${source.broadcasterUserId}`);
+    channel = pusher.subscribe(`channel.${source.channelId}`);
     channel.bind(eventName, handleMove);
   };
 
@@ -305,7 +305,7 @@ function startKickWatch(source: KickRaidSource, publishEvent: RaidHandoffListene
 }
 
 function raidSourceKey(source: RaidSource): string {
-  const providerId = source.platform === "twitch" ? source.channelId : source.broadcasterUserId;
+  const providerId = source.channelId;
   return `${source.platform}:${providerId}:${normalizeRaidChannelSlug(source.channelSlug)}`;
 }
 
