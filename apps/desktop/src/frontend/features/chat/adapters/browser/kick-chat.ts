@@ -1323,10 +1323,10 @@ export class KickChatService
       this.emit("pinnedMessageCleared", channelSlug);
     });
 
-    // Poll update event
-    pusherChannel.bind("App\\Events\\PollUpdateEvent", (data: unknown) => {
+    // Kick wraps the poll: `{ poll: { title, options, duration, remaining, ... } }`.
+    pusherChannel.bind("App\\Events\\PollUpdateEvent", (data: { poll?: KickPoll } | null) => {
       this.log(`Poll updated in ${channelSlug}`);
-      const poll = data as KickPoll;
+      const poll = data?.poll;
       if (poll?.title) {
         this.emit("pollUpdate", { ...poll, channel: channelSlug });
       }

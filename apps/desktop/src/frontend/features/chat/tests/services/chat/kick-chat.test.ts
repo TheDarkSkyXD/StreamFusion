@@ -38,7 +38,7 @@ vi.stubGlobal("window", {
 
 import { KickChatService } from "@backend/../frontend/features/chat/adapters/browser/kick-chat";
 import { buildChannelKey, useChatStore } from "@/features/chat/components/state/chat-store";
-import type { ChatMessage } from "@shared/chat-types";
+import type { ChatMessage, KickPoll } from "@shared/chat-types";
 import type { KickChatMessageEvent } from "@backend/../frontend/features/chat/adapters/browser/kick-parser";
 import Pusher from "pusher-js";
 
@@ -739,6 +739,42 @@ describe("KickChatService room subscription recovery", () => {
 
     expect(service.getConnectionStatus().channels).toEqual(["flaky"]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("KickChatService polls", () => {
+  it("emits the poll Kick wraps in the PollUpdateEvent body", async () => {
+    const pusher = makeReconnectPusher("disconnected");
+    vi.mocked(Pusher).mockImplementationOnce(function makePusher() {
+      return pusher as unknown as Pusher;
+    });
+    const service = new KickChatService(chatChannelLifecycle);
+    const connecting = service.connect();
+    await Promise.resolve();
+    pusher.__emitConnection("connected");
+    await connecting;
+    const polls: KickPoll[] = [];
+    service.on("pollUpdate", (poll) => polls.push(poll));
+    await service.joinChannel("ahapulco", 222, 2);
+
+    pusher.__emitChannel("chatrooms.222.v2", "App\\Events\\PollUpdateEvent", {
+      poll: {
+        title: "What next?",
+        options: [
+          { id: 0, label: "Stream", votes: 19 },
+          { id: 1, label: "Family", votes: 10 },
+        ],
+        duration: 300,
+        remaining: 38,
+        result_display_duration: 300,
+        has_voted: false,
+        voted_option_id: null,
+      },
+    });
+
+    expect(polls).toEqual([
+      expect.objectContaining({ title: "What next?", remaining: 38, channel: "ahapulco" }),
+    ]);
   });
 });
 
