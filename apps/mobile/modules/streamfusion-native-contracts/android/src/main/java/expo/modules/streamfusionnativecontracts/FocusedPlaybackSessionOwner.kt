@@ -116,7 +116,12 @@ object FocusedPlaybackSessionOwner {
     val initiallyMuted = request["muted"] == true
     if (initiallyMuted) exo.volume = 0f
     exo.addListener(SessionListener(sessionId, exo))
-    exo.setMediaItem(source.mediaItem)
+    val startPositionMs = (request["startPositionMs"] as? Number)?.toLong()
+    if (startPositionMs != null && startPositionMs >= 0L) {
+      exo.setMediaItem(source.mediaItem, startPositionMs)
+    } else {
+      exo.setMediaItem(source.mediaItem)
+    }
     val previous = synchronized(lock) {
       applicationContext = context.applicationContext
       if (context is Activity) {

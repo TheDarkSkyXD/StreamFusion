@@ -824,6 +824,76 @@ describe("focused watch session", () => {
     expect(seeks).toEqual([10_000]);
   });
 
+  it.each([
+    [13_592, 13_592_000],
+    [0, 0],
+    [undefined, 0],
+  ])(
+    "starts a recording at its resume offset %s",
+    async (resumePositionSeconds, startPositionMs) => {
+      const starts: { startPositionMs?: number }[] = [];
+      const unused = (integration: string) => ({
+        integration,
+        platform: "twitch",
+        resolve: async () => ({
+          failure: { detail: "unused", kind: "invalid-response" as const },
+          integration,
+          kind: "unavailable" as const,
+        }),
+      });
+      const session = createFocusedWatchSession({
+        playback: playbackPort({
+          async start(input) {
+            starts.push(input);
+            return {
+              kind: "started",
+              session: {
+                pictureInPictureEligible: false,
+                sessionId: input.sessionId,
+              },
+            };
+          },
+        }),
+        policy: { read: async () => ({ kind: "enabled", sequence: 1 }) },
+        protection: protection(),
+        recorded: {
+          kickVideo: {
+            ...unused("kick-v2-video"),
+            platform: "kick",
+          } as never,
+          twitchClip: unused("twitch-gql-clip") as never,
+          twitchVideo: {
+            integration: "twitch-gql-vod" as const,
+            platform: "twitch" as const,
+            resolve: async () => ({
+              integration: "twitch-gql-vod" as const,
+              kind: "resolved" as const,
+              requestHeaders: twitchHlsRequestHeaders(),
+              sourceUri,
+            }),
+          },
+        },
+        sessionIds: { create: () => "watch:1" },
+        sources: sources(async () => {
+          throw new Error("live source must not run for recordings");
+        }),
+      });
+      await session.start({
+        ...target,
+        media: {
+          durationSeconds: 26_400,
+          id: "123",
+          kind: "video",
+          ...(resumePositionSeconds === undefined
+            ? {}
+            : { resumePositionSeconds }),
+          title: "Archive",
+        },
+      });
+      expect(starts[0]?.startPositionMs).toBe(startPositionMs);
+    },
+  );
+
   it("leaves Twitch VOD and clip playback outside live ad filtering", async () => {
     const settings: ProductSettingsStore = {
       read: async () => null,

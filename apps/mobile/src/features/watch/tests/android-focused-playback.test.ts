@@ -76,4 +76,43 @@ describe("Android focused playback", () => {
       "protection",
     );
   });
+
+  it("starts a recording at its resume position", async () => {
+    const startFocusedSession = vi.fn(
+      async (request: PlaybackSessionRequest) => ({
+        kind: "completed" as const,
+        value: {
+          sessionId: request.sessionId,
+          pictureInPictureEligible: false,
+        },
+      }),
+    );
+    const playback = createAndroidFocusedPlaybackPort({
+      readiness: () => ({
+        capability: "playback",
+        contractVersion: 7,
+        kind: "ready",
+      }),
+      startFocusedSession,
+      recoverSource: vi.fn(),
+      endFocusedSession: vi.fn(),
+      enterPictureInPicture: vi.fn(),
+      listQualities: vi.fn(),
+      setMuted: vi.fn(),
+      setPlaying: vi.fn(),
+      seekTo: vi.fn(),
+      setQuality: vi.fn(),
+      setVolume: vi.fn(),
+      subscribe: () => () => undefined,
+    });
+    await playback.start({
+      requestHeaders: {},
+      sessionId: "watch:1",
+      sourceUri: asHlsSourceUri("https://usher.ttvnw.net/vod/123.m3u8")!,
+      startPositionMs: 13_592_000,
+    });
+    expect(startFocusedSession.mock.calls[0]?.[0]).toMatchObject({
+      startPositionMs: 13_592_000,
+    });
+  });
 });

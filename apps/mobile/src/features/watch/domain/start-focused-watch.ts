@@ -21,6 +21,7 @@ import type {
 } from "../capabilities/watch";
 import { playlistProxyPlaybackAttempts } from "./twitch-playlist-proxy-routing";
 import { integrationFor, resolveWatchSource } from "./watch-source-resolution";
+import { recordedWatchStartPositionMs } from "./watch-target";
 
 export type FocusedWatchStartOutcome =
   | { readonly kind: "cancelled" }
@@ -187,6 +188,8 @@ async function startAuthorizedSession(
   policySequence: number,
 ): Promise<FocusedWatchStartOutcome> {
   const settings = input.playbackSettings?.snapshot();
+  /** Recordings start where asked, or at 0: an in-progress VOD would otherwise open at its live edge. */
+  const startPositionMs = recordedWatchStartPositionMs(input.target);
   const attempts = await prepareWatchSourceAttempts(input, resolved);
   if (stale()) {
     controller.abort();
@@ -216,6 +219,7 @@ async function startAuthorizedSession(
             },
           }),
       sessionId,
+      ...(startPositionMs === null ? {} : { startPositionMs }),
     });
     if (stale()) {
       void input.playback.end(sessionId);

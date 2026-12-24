@@ -101,6 +101,9 @@ export function createAndroidFocusedPlaybackPort(
             }),
         sessionId: input.sessionId,
         sourceUri: input.sourceUri,
+        ...(input.startPositionMs === undefined
+          ? {}
+          : { startPositionMs: input.startPositionMs }),
       });
       if (result.kind === "completed") {
         return { kind: "started", session: result.value };

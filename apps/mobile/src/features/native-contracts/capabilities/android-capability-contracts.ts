@@ -88,6 +88,7 @@ export type PlaybackSessionRequest = NativePlaybackSource & {
     readonly platform: string;
   };
   readonly sessionId: string;
+  readonly startPositionMs?: number;
 };
 
 export type PlaybackSourceRecoveryRequest = NativePlaybackSource &

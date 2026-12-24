@@ -347,6 +347,8 @@ export interface FocusedPlaybackPort {
       };
       readonly filtering?: PlaybackFilterRequest;
       readonly sessionId: string;
+      /** Where a recording begins, so the player never has to seek before it is ready. */
+      readonly startPositionMs?: number;
     },
   ): Promise<FocusedPlaybackStartResult>;
   subscribe(listener: (event: NativePlaybackEvent) => void): () => void;

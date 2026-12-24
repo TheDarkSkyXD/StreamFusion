@@ -18,7 +18,7 @@ const recorded: WatchTarget = {
 };
 
 describe("saved Watch playback", () => {
-  it("seeks to current matching History progress after starting a saved recording", async () => {
+  it("starts a saved recording at current matching History progress", async () => {
     const start = vi.fn(async () => ({
       kind: "started" as const,
       session: {},
@@ -51,8 +51,11 @@ describe("saved Watch playback", () => {
       history,
       signal: new AbortController().signal,
     });
-    expect(start).toHaveBeenCalledOnce();
-    expect(seekTo).toHaveBeenCalledExactlyOnceWith(90_000);
+    expect(start).toHaveBeenCalledExactlyOnceWith({
+      ...recorded,
+      media: { ...recorded.media, resumePositionSeconds: 90 },
+    });
+    expect(seekTo).not.toHaveBeenCalled();
     expect(leave).not.toHaveBeenCalled();
   });
 
