@@ -1037,16 +1037,34 @@ describe("KickChat", () => {
     );
   });
 
+  it("follows predictions on the Kick channel id, not the broadcaster user id", async () => {
+    mockIsKickMod.value = false;
+    renderKickChat(
+      <KickChat
+        channel="ahapulco"
+        channelId="12421929"
+        kickChannelId="11659219"
+        chatroomId={11484792}
+      />
+    );
+
+    await waitFor(() =>
+      expect(kickPredictionsService.acquire).toHaveBeenCalledWith(
+        expect.objectContaining({ channelId: "11659219", channelSlug: "ahapulco" })
+      )
+    );
+  });
+
   it("releases predictions without socket frames before releasing the final shared Kick chat socket", () => {
     mockIsKickMod.value = false;
     const { unmount } = renderKickChat(
-      <KickChat channel="xqc" channelId="12345" chatroomId={12345} />
+      <KickChat channel="xqc" channelId="12345" kickChannelId="668" chatroomId={12345} />
     );
 
     unmount();
 
     expect(kickPredictionsService.release).toHaveBeenCalledWith({
-      channelId: "12345",
+      channelId: "668",
       skipPusherUnsubscribe: true,
     });
     expect(kickChatService.release).toHaveBeenCalledWith("xqc");

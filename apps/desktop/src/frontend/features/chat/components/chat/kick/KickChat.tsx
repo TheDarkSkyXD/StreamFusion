@@ -88,7 +88,7 @@ export interface KickChatProps {
   channel: string;
   /** Kick broadcaster identity used by official APIs and live services. */
   channelId?: string;
-  /** Legacy Kick channel/db ID used only by the recent-message endpoint. */
+  /** Kick channel record id. Recent messages and `predictions-channel-{id}` use it. */
   kickChannelId?: string;
   /** Chatroom ID (required for Kick) */
   chatroomId?: number;
@@ -866,9 +866,9 @@ export const KickChat: React.FC<KickChatProps> = ({
           // through kickChatService. Service is idempotent on repeat acquire
           // and ref-counted so multiview is safe. Token is optional;
           // anonymous works for guests.
-          if (channelId) {
+          if (kickChannelId) {
             void kickPredictionsService.acquire({
-              channelId,
+              channelId: kickChannelId,
               channelSlug: channel,
               accessToken: kickToken?.accessToken,
             });
@@ -913,9 +913,9 @@ export const KickChat: React.FC<KickChatProps> = ({
         // U1 — release the predictions service reference for this channel.
         // Pairs with the acquire() above. Safe to call even if acquire never
         // ran (no-op when the channelId is unknown).
-        if (channelId) {
+        if (kickChannelId) {
           kickPredictionsService.release({
-            channelId,
+            channelId: kickChannelId,
             skipPusherUnsubscribe: kickChatService.getActiveUserCount() <= 1,
           });
         }
