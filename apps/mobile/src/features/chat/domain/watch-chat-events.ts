@@ -2,7 +2,11 @@ import type {
   WatchChatEvent,
   WatchChatMessage,
 } from "../capabilities/watch-chat";
-import { parseTwitchPrivmsg, unescapeIrc } from "./watch-chat-messages";
+import {
+  parseTwitchPrivmsg,
+  tagValue,
+  unescapeIrc,
+} from "./watch-chat-messages";
 
 export function parseTwitchChatEvent(line: string): WatchChatEvent | null {
   const chat = parseTwitchPrivmsg(line);
@@ -13,14 +17,14 @@ export function parseTwitchChatEvent(line: string): WatchChatEvent | null {
   if (!command) return null;
   const at = timestamp(line);
   if (command === "CLEARMSG") {
-    const messageId = ircTag(line, "target-msg-id");
+    const messageId = tagValue(line, "target-msg-id");
     return messageId ? { kind: "delete", messageId, at } : null;
   }
   if (command === "CLEARCHAT") {
     const username = / CLEARCHAT #[^ ]+ :([^ ]+)/.exec(line)?.[1];
     if (!username) return { kind: "clear-room", at };
-    const userId = ircTag(line, "target-user-id");
-    const duration = Number(ircTag(line, "ban-duration"));
+    const userId = tagValue(line, "target-user-id");
+    const duration = Number(tagValue(line, "ban-duration"));
     return {
       kind: "clear-user",
       username,
@@ -33,11 +37,11 @@ export function parseTwitchChatEvent(line: string): WatchChatEvent | null {
   }
   const raw =
     command === "USERNOTICE"
-      ? ircTag(line, "system-msg")
+      ? tagValue(line, "system-msg")
       : (/ NOTICE #[^ ]+ :(.*)$/.exec(line)?.[1] ?? "");
   const text = unescapeIrc(raw);
   if (!text) return null;
-  const msgId = ircTag(line, "msg-id");
+  const msgId = tagValue(line, "msg-id");
   const noticeKind =
     msgId === "sub"
       ? "subscription"
@@ -51,10 +55,10 @@ export function parseTwitchChatEvent(line: string): WatchChatEvent | null {
           : msgId === "raid" || msgId === "unraid"
             ? "raid"
             : "system";
-  const username = ircTag(line, "login") || "system";
-  const displayName = unescapeIrc(ircTag(line, "display-name")) || username;
+  const username = tagValue(line, "login") || "system";
+  const displayName = unescapeIrc(tagValue(line, "display-name")) || username;
   const message: WatchChatMessage = {
-    id: ircTag(line, "id") || `twitch:notice:${at}:${text}`,
+    id: tagValue(line, "id") || `twitch:notice:${at}:${text}`,
     displayName,
     username,
     text,
@@ -202,10 +206,6 @@ function actorName(value: unknown): string | undefined {
 }
 
 function timestamp(line: string): number {
-  const value = Number(ircTag(line, "tmi-sent-ts"));
+  const value = Number(tagValue(line, "tmi-sent-ts"));
   return Number.isFinite(value) && value > 0 ? value : Date.now();
-}
-
-function ircTag(line: string, key: string): string {
-  return new RegExp(`(?:^@|;)${key}=([^; ]*)`).exec(line)?.[1] ?? "";
 }

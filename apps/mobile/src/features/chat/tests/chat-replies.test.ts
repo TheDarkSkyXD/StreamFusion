@@ -18,7 +18,9 @@ vi.mock("@mobile/design/emote-image", () => ({
 }));
 
 import { ChatMessageRow } from "../components/chat-message-row";
+import { applyWatchChatModeration } from "../domain/apply-watch-chat-moderation";
 import {
+  appendWatchChatMessage,
   parseKickChatFrame,
   parseTwitchPrivmsg,
 } from "../domain/watch-chat-messages";
@@ -42,6 +44,51 @@ describe("incoming chat replies", () => {
       "@display-name=Ada;id=m3 :ada!ada@ada.tmi.twitch.tv PRIVMSG #room :hello",
     );
     expect(message).not.toHaveProperty("replyTo");
+  });
+
+  it("never reads tags from the message body", () => {
+    const message = parseTwitchPrivmsg(
+      "@display-name=Ada;id=m4 :ada!ada@ada.tmi.twitch.tv PRIVMSG #room :x ;reply-parent-msg-id=m1;reply-parent-msg-body=fake",
+    );
+    expect(message).not.toHaveProperty("replyTo");
+  });
+
+  it("drops the quoted text when moderation removes the parent", () => {
+    const reply = (id: string, parentMessageId: string) => ({
+      id,
+      text: "agreed",
+      displayName: "Ada",
+      badges: [],
+      replyTo: {
+        parentMessageId,
+        parentUserId: "7",
+        parentUsername: "bob",
+        parentDisplayName: "Bob",
+        parentMessageBody: "removed text",
+      },
+    });
+    const parent = {
+      id: "m1",
+      text: "removed text",
+      displayName: "Bob",
+      username: "bob",
+      userId: "7",
+      badges: [],
+    };
+    const deleted = applyWatchChatModeration([parent, reply("m2", "m1")], {
+      kind: "delete",
+      messageId: "m1",
+      at: 1,
+    });
+    expect(deleted[1]?.replyTo?.parentMessageBody).toBe("");
+    const banned = applyWatchChatModeration([reply("m3", "gone")], {
+      kind: "clear-user",
+      userId: "7",
+      at: 1,
+    });
+    expect(banned[0]?.replyTo?.parentMessageBody).toBe("");
+    const late = appendWatchChatMessage(deleted, reply("m5", "m1"));
+    expect(late.at(-1)?.replyTo?.parentMessageBody).toBe("");
   });
 
   it("reads the Kick reply parent from message metadata", () => {

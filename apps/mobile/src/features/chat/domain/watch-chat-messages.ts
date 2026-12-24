@@ -28,8 +28,21 @@ export function appendWatchChatMessage(
   limit = MAX_MESSAGES,
 ): readonly WatchChatMessage[] {
   if (messages.some((message) => message.id === next.id)) return messages;
-  const combined = [...messages, next];
+  const parentId = next.replyTo?.parentMessageId;
+  const parentRemoved =
+    parentId !== undefined &&
+    messages.some(
+      (message) => message.id === parentId && message.deletedAt !== undefined,
+    );
+  const combined = [...messages, parentRemoved ? withoutQuote(next) : next];
   return combined.length > limit ? combined.slice(-limit) : combined;
+}
+
+/** Hides the quoted parent text of a reply whose parent was moderated away. */
+export function withoutQuote(message: WatchChatMessage): WatchChatMessage {
+  return message.replyTo && message.replyTo.parentMessageBody !== ""
+    ? { ...message, replyTo: { ...message.replyTo, parentMessageBody: "" } }
+    : message;
 }
 
 export function parseTwitchPrivmsg(line: string): WatchChatMessage | null {
@@ -190,9 +203,15 @@ export function unescapeIrc(value: string): string {
   });
 }
 
-function tagValue(line: string, key: string): string {
-  const match = new RegExp(`(?:^@|;)${key}=([^; ]*)`).exec(line);
-  return match?.[1] ?? "";
+/** Reads one raw tag from the leading `@tags` section only, never from the message body. */
+export function tagValue(line: string, key: string): string {
+  if (!line.startsWith("@")) return "";
+  const end = line.indexOf(" ");
+  const tags = line.slice(1, end === -1 ? undefined : end);
+  const prefix = `${key}=`;
+  for (const tag of tags.split(";"))
+    if (tag.startsWith(prefix)) return tag.slice(prefix.length);
+  return "";
 }
 
 export type { WatchChatBadge };
