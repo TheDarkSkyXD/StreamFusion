@@ -61,6 +61,7 @@ export function parseTwitchPrivmsg(line: string): WatchChatMessage | null {
   const parts = twitchEmoteParts(text, tagValue(trimmed, "emotes"));
   const sentAt = Number(tagValue(trimmed, "tmi-sent-ts"));
   const replyTo = twitchReplyParent(trimmed);
+  const bits = Number(tagValue(trimmed, "bits"));
   return {
     badges,
     ...(color === undefined ? {} : { color }),
@@ -71,6 +72,10 @@ export function parseTwitchPrivmsg(line: string): WatchChatMessage | null {
     ...(userId ? { userId } : {}),
     ...(parts ? { parts } : {}),
     ...(tagValue(trimmed, "first-msg") === "1" ? { firstMessage: true } : {}),
+    ...(Number.isInteger(bits) && bits > 0 ? { bits } : {}),
+    ...(tagValue(trimmed, "msg-id") === "highlighted-message"
+      ? { highlighted: true as const }
+      : {}),
     ...(replyTo ? { replyTo } : {}),
     ...(Number.isFinite(sentAt) && sentAt > 0 ? { receivedAt: sentAt } : {}),
   };

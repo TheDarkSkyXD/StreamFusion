@@ -135,8 +135,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         : {})}
     />
   );
+  const cheer = !notice && message.bits !== undefined;
+  const paidHighlight = !notice && !cheer && message.highlighted === true;
   const highlight =
-    !notice && message.firstMessage && preferences.firstMsgHighlight;
+    !notice &&
+    !cheer &&
+    !paidHighlight &&
+    message.firstMessage &&
+    preferences.firstMsgHighlight;
   const mention =
     !notice && !deleted && mentionsUser(message.text, viewerUsername);
   const viewerMention = viewerUsername
@@ -154,12 +160,28 @@ export const ChatMessageRow = memo(function ChatMessageRow({
     <View
       style={[
         styles.wrapper,
-        highlight || mention || notice || framedDeletion
+        highlight ||
+        cheer ||
+        paidHighlight ||
+        mention ||
+        notice ||
+        framedDeletion
           ? styles.highlight
           : null,
       ]}
       testID={`watch-chat-row-${message.id}`}
     >
+      {cheer ? (
+        <Text
+          style={styles.eventLabel}
+          testID={`watch-chat-cheer-${message.id}`}
+        >
+          {`${t("chat.cheer")} · ${message.bits} ${t("chat.bits")}`}
+        </Text>
+      ) : null}
+      {paidHighlight ? (
+        <Text style={styles.eventLabel}>{t("chat.highlightedMessage")}</Text>
+      ) : null}
       {highlight ? (
         <Text style={styles.eventLabel}>
           {t("settings.firstMessageFromANewChatter", {

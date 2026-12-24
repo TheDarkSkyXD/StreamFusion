@@ -92,6 +92,10 @@ export type WatchChatMessage = {
   readonly kind?: "chat" | "notice";
   readonly noticeKind?: "subscription" | "resub" | "gift" | "raid" | "system";
   readonly firstMessage?: boolean;
+  /** Bits cheered with this message, from the Twitch `bits` tag. */
+  readonly bits?: number;
+  /** Paid "Highlight My Message" redemption (`msg-id=highlighted-message`). */
+  readonly highlighted?: true;
   readonly replyTo?: ReplyInfo;
   readonly isHistorical?: boolean;
   readonly deletedAt?: number;
