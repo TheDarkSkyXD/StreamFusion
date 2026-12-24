@@ -113,6 +113,7 @@ export function WatchRoute({
   following,
   onBack,
   onOpenChannel,
+  onOpenMedia,
   onOpenRelated,
   onOpenSearch,
   playerPrefs,
@@ -135,6 +136,8 @@ export function WatchRoute({
   readonly onOpenChannel?: (target: WatchTarget) => void;
   /** Opens another channel, from the related list or a raid leaving this one. */
   readonly onOpenRelated: (channel: StreamChannelIdentity) => void;
+  /** Opens a recording, such as the full video a clip came from. */
+  readonly onOpenMedia?: (target: WatchTarget) => void;
   readonly onOpenSearch?: () => void;
   readonly playerPrefs?: ProductPreferences;
   readonly screen: WatchScreenRuntime;
@@ -171,6 +174,7 @@ export function WatchRoute({
       {...(inlineEngagement === undefined ? {} : { inlineEngagement })}
       {...(onOpenEngagement === undefined ? {} : { onOpenEngagement })}
       {...(onModerateMessage === undefined ? {} : { onModerateMessage })}
+      {...(onOpenMedia === undefined ? {} : { onOpenMedia })}
       onOpenRelated={onOpenRelated}
       screen={screen}
       startup={startup}
@@ -196,6 +200,7 @@ function WatchSessionRoute({
   following,
   onBack,
   onOpenChannel,
+  onOpenMedia,
   onOpenRelated,
   playerPrefs,
   screen,
@@ -213,6 +218,8 @@ function WatchSessionRoute({
   readonly onOpenChannel?: (target: WatchTarget) => void;
   /** Opens another channel, from the related list or a raid leaving this one. */
   readonly onOpenRelated: (channel: StreamChannelIdentity) => void;
+  /** Opens a recording, such as the full video a clip came from. */
+  readonly onOpenMedia?: (target: WatchTarget) => void;
   readonly playerPrefs?: ProductPreferences;
   readonly screen: WatchScreenRuntime;
   readonly startup: "automatic" | "manual" | "resuming";
@@ -367,6 +374,14 @@ function WatchSessionRoute({
     queryKey: ["watch-seek-preview", ...inspectionQueryKey],
     staleTime: Infinity,
   });
+  const clipSources = screen.runtime.clipSources;
+  const clipSource = useQuery({
+    enabled: clipSources !== undefined && target.media?.kind === "clip",
+    queryFn: ({ signal }) =>
+      clipSources?.read({ signal, target }) ?? Promise.resolve(null),
+    queryKey: ["watch-clip-source", ...inspectionQueryKey],
+    staleTime: Infinity,
+  });
   useEffect(() => {
     void screen.adblock?.load().then(setAdblockView);
   }, [screen.adblock]);
@@ -417,6 +432,7 @@ function WatchSessionRoute({
       followed={channelFollow.follow.kind === "guest-present"}
       inspection={inspection.data ?? null}
       seekPreview={seekPreview.data ?? null}
+      clipSourceVideo={clipSource.data ?? null}
       onScrubbingChange={setScrubbing}
       onChatRetry={() => screen.chat.retry()}
       controlsVisible={showControls}
@@ -471,6 +487,7 @@ function WatchSessionRoute({
             },
           }
         : {})}
+      {...(onOpenMedia === undefined ? {} : { onOpenMedia })}
       onOpenRelated={onOpenRelated}
       onPlayPause={() => {
         revealControls();

@@ -45,6 +45,7 @@ vi.mock("lucide-react-native", () => ({
   ChartNoAxesCombined: "ChartNoAxesCombined",
   ChevronLeft: "ChevronLeft",
   Gauge: "Gauge",
+  Film: "Film",
   Radio: "Radio",
   SlidersHorizontal: "SlidersHorizontal",
   Vote: "Vote",
@@ -1920,6 +1921,51 @@ describe("watch screen", () => {
           platform: target.platform,
         },
       ]);
+    },
+  );
+
+  it.each([true, false])(
+    "offers the full video of a clip when its source is known (%s)",
+    (known) => {
+      const opened: WatchTarget[] = [];
+      const clipTarget: WatchTarget = {
+        ...target,
+        media: { durationSeconds: 30, id: "slug", kind: "clip", title: "Clip" },
+      };
+      const fullVideo: WatchTarget = {
+        ...target,
+        media: {
+          durationSeconds: 26_400,
+          id: "2961991314",
+          kind: "video",
+          resumePositionSeconds: 13_592,
+          title: "Full VOD",
+        },
+      };
+      const nodes = descendants(
+        WatchScreen({
+          toolSheet: { active: null, onChange: () => undefined },
+          PlayerSurface: () => null,
+          chat: { detail: "Comments unavailable.", kind: "unavailable" },
+          clipSourceVideo: known ? fullVideo : null,
+          inspection: null,
+          onOpenMedia: (next) => opened.push(next),
+          onOpenRelated: () => undefined,
+          onRetry: () => undefined,
+          onSelectTab: () => undefined,
+          playback: { kind: "ready", target: clipTarget },
+          tab: "info",
+          target: clipTarget,
+        }),
+      );
+      const link = nodes.find(
+        (node) => node.props.testID === "watch-full-video-link",
+      );
+      expect(link !== undefined).toBe(known);
+      if (!link) return;
+      expect(link.props.accessibilityLabel).toBe("Watch Full Video");
+      link.props.onPress();
+      expect(opened).toEqual([fullVideo]);
     },
   );
 

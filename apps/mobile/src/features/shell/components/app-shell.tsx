@@ -1210,6 +1210,7 @@ function ShellScreen({
               },
             })
           }
+          onOpenMedia={openWatch}
           onOpenRelated={(stream) =>
             openWatch({
               channelId: stream.channelId,

@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Bell, BellOff, Heart, Radio } from "lucide-react-native";
+import { Bell, BellOff, Film, Heart, Radio } from "lucide-react-native";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { MobileAvatar } from "@mobile/design/avatar";
@@ -31,6 +31,7 @@ export type WatchChannelCardProps = {
   readonly onFollow?: () => void;
   readonly onOpenChannel?: () => void;
   readonly onToggleLiveAlerts?: () => void;
+  readonly onWatchFullVideo?: () => void;
   readonly onWatchLive?: () => void;
 };
 
@@ -46,6 +47,7 @@ export function WatchChannelCard({
   onFollow,
   onOpenChannel,
   onToggleLiveAlerts,
+  onWatchFullVideo,
   onWatchLive,
 }: WatchChannelCardProps) {
   const { t } = useTranslation();
@@ -57,6 +59,11 @@ export function WatchChannelCard({
   const live = info?.kind === "live" ? info.stream : null;
   const recordingOfLiveChannel =
     info?.kind === "recorded" && info.channel.isLive;
+  const watchLiveLink = recordingOfLiveChannel && onWatchLive !== undefined;
+  /** Both recording links leave no room for labels, so they and the compact actions show icons. */
+  const crowded = watchLiveLink && onWatchFullVideo !== undefined;
+  const linkLabels = expanded && !crowded;
+  const actionLabels = expanded || !crowded;
   const title =
     info?.kind === "live"
       ? info.stream.title
@@ -197,7 +204,7 @@ export function WatchChannelCard({
             </View>
           </Pressable>
         ) : null}
-        {recordingOfLiveChannel && onWatchLive ? (
+        {watchLiveLink ? (
           <Pressable
             accessibilityLabel={t("playback.watchLive")}
             accessibilityRole="button"
@@ -206,15 +213,37 @@ export function WatchChannelCard({
             style={({ pressed }) => [
               styles.action,
               styles.watchLive,
-              expanded ? null : styles.iconAction,
+              linkLabels ? null : styles.iconAction,
               pressed ? styles.pressed : null,
             ]}
             testID="watch-live-link"
           >
             <Radio color={mobileColors.textPrimary} size={18} />
-            {expanded ? (
+            {linkLabels ? (
               <Text numberOfLines={1} style={styles.actionLabel}>
                 {t("playback.watchLive")}
+              </Text>
+            ) : null}
+          </Pressable>
+        ) : null}
+        {onWatchFullVideo ? (
+          <Pressable
+            accessibilityLabel={t("playback.watchFullVideo")}
+            accessibilityRole="button"
+            hitSlop={4}
+            onPress={onWatchFullVideo}
+            style={({ pressed }) => [
+              styles.action,
+              styles.notifications,
+              linkLabels ? null : styles.iconAction,
+              pressed ? styles.pressed : null,
+            ]}
+            testID="watch-full-video-link"
+          >
+            <Film color={mobileColors.textPrimary} size={18} />
+            {linkLabels ? (
+              <Text numberOfLines={1} style={styles.actionLabel}>
+                {t("playback.watchFullVideo")}
               </Text>
             ) : null}
           </Pressable>
@@ -235,6 +264,7 @@ export function WatchChannelCard({
                 : null,
               followed ? styles.followed : null,
               expanded ? styles.expandedAction : null,
+              actionLabels ? null : styles.iconAction,
               pressed ? styles.pressed : null,
               followBusy ? styles.busy : null,
             ]}
@@ -249,16 +279,18 @@ export function WatchChannelCard({
               fill={followed ? mobileColors.textPrimary : "transparent"}
               size={18}
             />
-            <Text
-              style={[
-                styles.actionLabel,
-                target.platform === "kick" && !followed
-                  ? styles.kickLabel
-                  : null,
-              ]}
-            >
-              {followed ? "Following" : t("discovery.following.follow")}
-            </Text>
+            {actionLabels ? (
+              <Text
+                style={[
+                  styles.actionLabel,
+                  target.platform === "kick" && !followed
+                    ? styles.kickLabel
+                    : null,
+                ]}
+              >
+                {followed ? "Following" : t("discovery.following.follow")}
+              </Text>
+            ) : null}
           </Pressable>
         ) : null}
         {onToggleLiveAlerts ? (
@@ -278,6 +310,7 @@ export function WatchChannelCard({
               styles.action,
               styles.notifications,
               expanded ? styles.expandedAction : null,
+              actionLabels ? null : styles.iconAction,
               pressed ? styles.pressed : null,
               notificationsBusy ? styles.busy : null,
             ]}
@@ -288,9 +321,11 @@ export function WatchChannelCard({
             ) : (
               <BellOff color={mobileColors.textSecondary} size={18} />
             )}
-            <Text style={styles.actionLabel}>
-              {expanded ? "Notifications" : "Notify"}
-            </Text>
+            {actionLabels ? (
+              <Text style={styles.actionLabel}>
+                {expanded ? "Notifications" : "Notify"}
+              </Text>
+            ) : null}
           </Pressable>
         ) : null}
       </View>

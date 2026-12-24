@@ -19,6 +19,7 @@ import { createKickClipPlaybackSource } from "../adapters/kick/kick-clip-playbac
 import { createKickVideoPlaybackSource } from "../adapters/kick/kick-vod-playback-source";
 import { createPlaybackCompatibilityPolicy } from "../adapters/playback-compatibility-policy";
 import { createTwitchClipPlaybackSource } from "../adapters/twitch/twitch-clip-playback-source";
+import { createTwitchClipSourceReader } from "../adapters/twitch/twitch-clip-source-reader";
 import { createTwitchLivePlaybackSource } from "../adapters/twitch/twitch-live-playback-source";
 import { createTwitchSeekPreviewReader } from "../adapters/twitch/twitch-seek-preview-reader";
 import { createTwitchVodPlaybackSource } from "../adapters/twitch/twitch-vod-playback-source";
@@ -83,6 +84,7 @@ export function createGuestWatchScreen(input: {
             },
           }),
       ...(playlistProxy === undefined ? {} : { playlistProxy }),
+      clipSources: createTwitchClipSourceReader({ fetch: input.fetch }),
       inspection: createDiscoveryWatchInspectionReader(input.discovery),
       playback: focusedPlayback,
       policy: createPlaybackCompatibilityPolicy(

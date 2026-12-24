@@ -509,7 +509,16 @@ export interface SeekPreviewReader {
   }): Promise<SeekStoryboard | null>;
 }
 
+/** Finds the full video a clip was cut from, starting at the clipped moment. */
+export interface ClipSourceReader {
+  read(input: {
+    readonly signal: AbortSignal;
+    readonly target: WatchTarget;
+  }): Promise<WatchTarget | null>;
+}
+
 export interface WatchRuntime {
+  readonly clipSources?: ClipSourceReader;
   readonly inspection: WatchInspectionReader;
   readonly seekPreviews?: SeekPreviewReader;
   resolveSource(

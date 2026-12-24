@@ -139,7 +139,9 @@ export function WatchScreen({
   onFollow,
   onOpenChannel,
   onOpenEngagement,
+  onOpenMedia,
   onOpenRelated,
+  clipSourceVideo,
   seekPreview,
   onToggleLiveAlerts,
   onRefresh,
@@ -199,7 +201,11 @@ export function WatchScreen({
   readonly onOpenChannel?: () => void;
   readonly onOpenEngagement?: () => void;
   /** Opens another channel, from the related list or a raid leaving this one. */
+  /** Opens a recording, such as the full video a clip came from. */
+  readonly onOpenMedia?: (target: WatchTarget) => void;
   readonly onOpenRelated: (channel: StreamChannelIdentity) => void;
+  /** The full video this clip was cut from, when the platform knows it. */
+  readonly clipSourceVideo?: WatchTarget | null;
   readonly seekPreview?: SeekStoryboard | null;
   readonly onToggleLiveAlerts?: () => void;
   readonly onRefresh?: () => void;
@@ -377,6 +383,9 @@ export function WatchScreen({
           {...(onFollow === undefined ? {} : { onFollow })}
           {...(onOpenChannel === undefined ? {} : { onOpenChannel })}
           {...(onToggleLiveAlerts === undefined ? {} : { onToggleLiveAlerts })}
+          {...(clipSourceVideo && onOpenMedia
+            ? { onWatchFullVideo: () => onOpenMedia(clipSourceVideo) }
+            : {})}
           onWatchLive={() =>
             onOpenRelated({
               channelId: target.channelId,
