@@ -2,7 +2,7 @@ import type {
   WatchChatEvent,
   WatchChatMessage,
 } from "../capabilities/watch-chat";
-import { parseTwitchPrivmsg } from "./watch-chat-messages";
+import { parseTwitchPrivmsg, unescapeIrc } from "./watch-chat-messages";
 
 export function parseTwitchChatEvent(line: string): WatchChatEvent | null {
   const chat = parseTwitchPrivmsg(line);
@@ -208,13 +208,4 @@ function timestamp(line: string): number {
 
 function ircTag(line: string, key: string): string {
   return new RegExp(`(?:^@|;)${key}=([^; ]*)`).exec(line)?.[1] ?? "";
-}
-
-function unescapeIrc(value: string): string {
-  return value.replace(/\\([snr:\\])/g, (_match, code: string) => {
-    if (code === "s") return " ";
-    if (code === "n") return "\n";
-    if (code === "r") return "\r";
-    return code === ":" ? ";" : "\\";
-  });
 }

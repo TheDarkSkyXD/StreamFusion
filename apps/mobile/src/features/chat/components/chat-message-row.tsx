@@ -1,6 +1,8 @@
 import { memo, useMemo } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { MessageSquareReply } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
+import type { ReplyInfo } from "@streamfusion/core/chat";
 import type { Platform } from "@streamfusion/core/platform";
 import { mobileColors, mobileRadii, mobileType } from "@mobile/design/tokens";
 import { MobileEmoteImage } from "@mobile/design/emote-image";
@@ -163,6 +165,13 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           {deletionDetail}
         </Text>
       ) : null}
+      {message.replyTo && !notice ? (
+        <ReplyPreview
+          id={message.id}
+          label={t("chat.replyingTo")}
+          reply={message.replyTo}
+        />
+      ) : null}
       <Pressable
         accessibilityLabel={
           selectOnPress
@@ -320,8 +329,44 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   );
 });
 
+function ReplyPreview({
+  id,
+  label,
+  reply,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly reply: ReplyInfo;
+}) {
+  const name = (reply.parentDisplayName || reply.parentUsername).trim();
+  const body = reply.parentMessageBody.trim();
+  return (
+    <View style={styles.reply}>
+      <MessageSquareReply size={14} color={mobileColors.textSecondary} />
+      <Text
+        numberOfLines={1}
+        style={styles.replyText}
+        testID={`watch-chat-reply-${id}`}
+      >
+        {`${label} `}
+        <Text style={styles.replyName}>
+          {name.startsWith("@") ? name : `@${name || "unknown"}`}
+        </Text>
+        {body ? `: ${body}` : null}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   wrapper: { paddingVertical: 2 },
+  reply: { flexDirection: "row", alignItems: "center", gap: 4 },
+  replyText: {
+    ...mobileType.caption,
+    color: mobileColors.textSecondary,
+    flexShrink: 1,
+  },
+  replyName: { color: mobileColors.textPrimary },
   highlight: {
     backgroundColor: mobileColors.surface,
     borderColor: mobileColors.border,

@@ -1,10 +1,14 @@
+import type { ReplyInfo } from "@streamfusion/core/chat";
 import type {
   WatchChatBadge,
   WatchChatMessage,
 } from "../capabilities/watch-chat";
 import { resolveTwitchBadges } from "./twitch-global-badge-catalog";
 import { twitchEmoteParts } from "./message-parts";
-import { parseKickIdentityBadges, type KickBadgeArtwork } from "./kick-chat-badges";
+import {
+  parseKickIdentityBadges,
+  type KickBadgeArtwork,
+} from "./kick-chat-badges";
 
 const MAX_MESSAGES = 100;
 
@@ -43,6 +47,7 @@ export function parseTwitchPrivmsg(line: string): WatchChatMessage | null {
   const userId = tagValue(trimmed, "user-id");
   const parts = twitchEmoteParts(text, tagValue(trimmed, "emotes"));
   const sentAt = Number(tagValue(trimmed, "tmi-sent-ts"));
+  const replyTo = twitchReplyParent(trimmed);
   return {
     badges,
     ...(color === undefined ? {} : { color }),
@@ -53,6 +58,7 @@ export function parseTwitchPrivmsg(line: string): WatchChatMessage | null {
     ...(userId ? { userId } : {}),
     ...(parts ? { parts } : {}),
     ...(tagValue(trimmed, "first-msg") === "1" ? { firstMessage: true } : {}),
+    ...(replyTo ? { replyTo } : {}),
     ...(Number.isFinite(sentAt) && sentAt > 0 ? { receivedAt: sentAt } : {}),
   };
 }
@@ -88,6 +94,7 @@ export function parseKickChatFrame(
   const color = normalizeHexColor(
     typeof identity.color === "string" ? identity.color : "",
   );
+  const replyTo = kickReplyParent(record.metadata);
   return {
     badges: parseKickIdentityBadges(identity.badges, badgeArtwork),
     ...(color === undefined ? {} : { color }),
@@ -98,6 +105,7 @@ export function parseKickChatFrame(
     ...(typeof sender.id === "number" || typeof sender.id === "string"
       ? { userId: String(sender.id) }
       : {}),
+    ...(replyTo ? { replyTo } : {}),
     ...(typeof record.created_at === "string" &&
     Number.isFinite(Date.parse(record.created_at))
       ? { receivedAt: Date.parse(record.created_at) }
@@ -135,6 +143,51 @@ export function normalizeHexColor(raw: string): string | undefined {
   const match = /^#?([0-9a-f]{6})$/i.exec(trimmed);
   if (!match) return undefined;
   return `#${(match[1] ?? "").toLowerCase()}`;
+}
+
+function twitchReplyParent(line: string): ReplyInfo | undefined {
+  const parentMessageId = tagValue(line, "reply-parent-msg-id");
+  if (!parentMessageId) return undefined;
+  return {
+    parentMessageId,
+    parentUserId: tagValue(line, "reply-parent-user-id"),
+    parentUsername: tagValue(line, "reply-parent-user-login"),
+    parentDisplayName: unescapeIrc(tagValue(line, "reply-parent-display-name")),
+    parentMessageBody: unescapeIrc(tagValue(line, "reply-parent-msg-body")),
+  };
+}
+
+function kickReplyParent(metadata: unknown): ReplyInfo | undefined {
+  if (typeof metadata !== "object" || metadata === null) return undefined;
+  const { original_message: parent, original_sender: sender } =
+    metadata as Record<string, unknown>;
+  if (typeof parent !== "object" || parent === null) return undefined;
+  const { id, content } = parent as Record<string, unknown>;
+  if (typeof id !== "string" && typeof id !== "number") return undefined;
+  const author =
+    typeof sender === "object" && sender !== null
+      ? (sender as Record<string, unknown>)
+      : {};
+  const username = typeof author.username === "string" ? author.username : "";
+  return {
+    parentMessageId: String(id),
+    parentUserId:
+      typeof author.id === "string" || typeof author.id === "number"
+        ? String(author.id)
+        : "",
+    parentUsername: username,
+    parentDisplayName: username,
+    parentMessageBody: typeof content === "string" ? content : "",
+  };
+}
+
+export function unescapeIrc(value: string): string {
+  return value.replace(/\\([snr:\\])/g, (_match, code: string) => {
+    if (code === "s") return " ";
+    if (code === "n") return "\n";
+    if (code === "r") return "\r";
+    return code === ":" ? ";" : "\\";
+  });
 }
 
 function tagValue(line: string, key: string): string {

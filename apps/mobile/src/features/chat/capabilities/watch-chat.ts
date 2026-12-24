@@ -1,3 +1,4 @@
+import type { ReplyInfo } from "@streamfusion/core/chat";
 import type { Platform } from "@streamfusion/core/platform";
 
 export type WatchChatBadge = {
@@ -23,6 +24,7 @@ export type WatchChatMessage = {
   readonly kind?: "chat" | "notice";
   readonly noticeKind?: "subscription" | "resub" | "gift" | "raid" | "system";
   readonly firstMessage?: boolean;
+  readonly replyTo?: ReplyInfo;
   readonly isHistorical?: boolean;
   readonly deletedAt?: number;
   readonly deletedBy?: string;
