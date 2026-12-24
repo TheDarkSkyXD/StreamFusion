@@ -5,7 +5,10 @@ import { DEFAULT_LIVE_NOTIFICATION_PREFERENCES } from "@streamfusion/core/follow
 
 import type { NotificationPreferencePatch } from "../capabilities/notification-settings";
 import { NotificationsSettingsView } from "../components/notifications-settings-panel";
-import { composeNotificationSettingsView } from "../domain/notification-status";
+import {
+  composeNotificationSettingsView,
+  mergeNotificationPreferences,
+} from "../domain/notification-status";
 
 vi.mock("react-native", () => ({
   Modal: "Modal",
@@ -128,6 +131,28 @@ describe("notifications settings panel", () => {
       )
       ?.props.onPress?.();
     expect(toggled).toEqual(["guestFollows"]);
+  });
+
+  it("toggles Do Not Disturb and keeps it in saved preferences", () => {
+    const patches: NotificationPreferencePatch[] = [];
+    const nodes = panelNodes({
+      apiLevel: 33,
+      onChange: (patch) => {
+        patches.push(patch);
+      },
+      permission: "granted",
+    });
+    nodes
+      .find(
+        (node) => node.props.testID === "do-not-disturb" && node.props.onPress,
+      )
+      ?.props.onPress?.();
+    expect(patches).toEqual([{ doNotDisturb: true }]);
+    expect(
+      mergeNotificationPreferences(DEFAULT_LIVE_NOTIFICATION_PREFERENCES, {
+        doNotDisturb: true,
+      }).doNotDisturb,
+    ).toBe(true);
   });
 
   it("shows retry when Android blocked posting", () => {

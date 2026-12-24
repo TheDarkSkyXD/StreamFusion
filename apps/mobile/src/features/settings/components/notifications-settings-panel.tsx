@@ -37,6 +37,7 @@ const NOTIFICATION_TOGGLES = [
     label: "Android notifications",
     testID: "android-notifications",
   },
+  { field: "doNotDisturb", label: "Do not disturb", testID: "do-not-disturb" },
   {
     field: "liveAlerts",
     label: "Live Notification history",

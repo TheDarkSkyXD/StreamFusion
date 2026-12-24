@@ -35,6 +35,7 @@ export type NotificationSettingsView = {
 };
 
 export type NotificationPreferencePatch = Partial<{
+  readonly doNotDisturb: boolean;
   readonly enabled: boolean;
   readonly favoriteChannelsOnly: boolean;
   readonly guestFollows: boolean;
