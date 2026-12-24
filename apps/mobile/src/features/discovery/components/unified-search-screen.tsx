@@ -283,7 +283,11 @@ export function UnifiedSearchView({
   );
 
   return (
-    <KeyboardAvoidingView style={styles.frame} testID="unified-search">
+    <KeyboardAvoidingView
+      behavior="padding"
+      style={styles.frame}
+      testID="unified-search"
+    >
       <View
         style={[styles.panel, mode === "browse" ? null : styles.hidden]}
         testID="search-categories-panel"
