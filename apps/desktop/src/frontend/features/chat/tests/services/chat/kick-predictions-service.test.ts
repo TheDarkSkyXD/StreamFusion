@@ -8,7 +8,10 @@ vi.mock("pusher-js", () => ({
   default: vi.fn(),
 }));
 
-import { kickChatService, getKickPusher } from "@backend/../frontend/features/chat/adapters/browser/kick-chat";
+import {
+  kickChatService,
+  getKickPusher,
+} from "@backend/../frontend/features/chat/adapters/browser/kick-chat";
 import { kickPredictionsService } from "@backend/../frontend/features/chat/adapters/browser/kick-predictions-service";
 import * as kickPredictionsApi from "@backend/../frontend/features/chat/adapters/browser/kick-predictions";
 import type { KickPredictionPayload } from "@backend/api/platforms/kick/kick-types";
@@ -85,19 +88,18 @@ function makeFakePusher(initialState: string = "connected"): FakePusher {
   };
 }
 
-function makeRawPrediction(
-  overrides: Partial<KickPredictionPayload> = {},
-): KickPredictionPayload {
+function makeRawPrediction(overrides: Partial<KickPredictionPayload> = {}): KickPredictionPayload {
   return {
     id: "pred-1",
     title: "Will Ramee win?",
     state: "ACTIVE",
     outcomes: [
-      { id: "o1", title: "Yes", total_vote_amount: 1000 },
-      { id: "o2", title: "No", total_vote_amount: 500 },
+      { id: "o1", title: "Yes", total_vote_amount: 1000, vote_count: 4 },
+      { id: "o2", title: "No", total_vote_amount: 500, vote_count: 2 },
     ],
     duration: 120,
     created_at: "2026-05-22T19:00:00.000Z",
+    updated_at: "2026-05-22T19:00:00.000Z",
     ...overrides,
   };
 }
@@ -111,12 +113,7 @@ let predictionEmitterHandler: (p: UnifiedPrediction) => void;
 beforeEach(() => {
   fakePusher = makeFakePusher("connected");
   const chatInternals = kickChatService as unknown as { getPusher(): FakePusher };
-  pusherSpy = vi
-    .spyOn(
-      chatInternals,
-      "getPusher",
-    )
-    .mockImplementation(() => fakePusher);
+  pusherSpy = vi.spyOn(chatInternals, "getPusher").mockImplementation(() => fakePusher);
   getLatestSpy = vi
     .spyOn(kickPredictionsApi, "getLatestPrediction")
     .mockResolvedValue({ ok: true, payload: null });
@@ -177,6 +174,30 @@ describe("kickPredictionsService.acquire (REST seed path)", () => {
     await new Promise<void>((r) => setTimeout(r, 0));
 
     expect(emittedPredictions).toHaveLength(0);
+  });
+
+  it.each(["RESOLVED", "CANCELLED"])(
+    "does NOT emit a REST seed prediction that is already %s",
+    async (state) => {
+      getLatestSpy.mockResolvedValueOnce({ ok: true, payload: makeRawPrediction({ state }) });
+
+      await kickPredictionsService.acquire({ channelId: "12345", channelSlug: "ramee" });
+      await new Promise<void>((r) => setTimeout(r, 0));
+
+      expect(emittedPredictions).toHaveLength(0);
+    }
+  );
+
+  it("emits a LOCKED REST seed prediction", async () => {
+    getLatestSpy.mockResolvedValueOnce({
+      ok: true,
+      payload: makeRawPrediction({ state: "LOCKED" }),
+    });
+
+    await kickPredictionsService.acquire({ channelId: "12345", channelSlug: "ramee" });
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(emittedPredictions.map((prediction) => prediction.status)).toEqual(["LOCKED"]);
   });
 
   it("does NOT emit when the REST seed returns an error result", async () => {
@@ -381,15 +402,11 @@ describe("kickPredictionsService.release", () => {
   });
 
   it("is a no-op when called for an unknown channelId", () => {
-    expect(() =>
-      kickPredictionsService.release({ channelId: "unknown" }),
-    ).not.toThrow();
+    expect(() => kickPredictionsService.release({ channelId: "unknown" })).not.toThrow();
   });
 
   it("is a no-op when called with an empty channelId", () => {
-    expect(() =>
-      kickPredictionsService.release({ channelId: "" }),
-    ).not.toThrow();
+    expect(() => kickPredictionsService.release({ channelId: "" })).not.toThrow();
   });
 });
 

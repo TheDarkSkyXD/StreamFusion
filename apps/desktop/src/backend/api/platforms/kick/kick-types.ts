@@ -404,9 +404,8 @@ export interface KickPredictionOutcomePayload {
   id: string;
   title: string;
   total_vote_amount: number;
-  // user_count is not always present on the wire — kick.com's frontend only
-  // displays the total stake; the unique-voter count is optional.
-  user_count?: number;
+  /** Number of viewers who picked this outcome. */
+  vote_count: number;
 }
 
 export interface KickPredictionUserVote {
@@ -417,9 +416,8 @@ export interface KickPredictionUserVote {
 export interface KickPredictionPayload {
   id: string;
   title: string;
-  /** Raw state string. kick.com confirmed `ACTIVE`; transitions include
-   *  locked / resolved / canceled / deleted — normalize and clamp at the
-   *  consumer boundary. */
+  /** Raw state string: `ACTIVE`, `LOCKED`, `RESOLVED` or `CANCELLED`.
+   *  Normalize and clamp at the consumer boundary. */
   state: string;
   outcomes: KickPredictionOutcomePayload[];
   winning_outcome_id?: string | null;
@@ -427,14 +425,17 @@ export interface KickPredictionPayload {
   duration: number;
   /** ISO timestamp when the prediction became active. */
   created_at: string;
+  /** ISO timestamp of the last state change, the end time once resolved or cancelled. */
+  updated_at: string;
   /** Viewer's own stake — only populated when the request is authenticated
    *  and the viewer has voted. Absent for anonymous or non-voting viewers. */
   user_vote?: KickPredictionUserVote;
 }
 
 /**
- * Wire payload for `PredictionCreated` and `PredictionUpdated` Pusher events,
- * and for `GET /api/v2/channels/{slug}/predictions/latest`.
+ * Wire payload for `PredictionCreated` and `PredictionUpdated` Pusher events.
+ * `GET /api/v2/channels/{slug}/predictions/latest` wraps the same object in
+ * `{ data: { prediction } }`.
  */
 export interface KickPredictionEventPayload {
   prediction: KickPredictionPayload;

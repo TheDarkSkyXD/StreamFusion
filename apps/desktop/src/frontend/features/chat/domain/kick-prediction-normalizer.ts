@@ -13,10 +13,8 @@
  *     outcome[1]) rather than encoding them in the payload.
  *   - `user_vote` → `viewerOutcomeId` / `viewerStake`. Both null when the
  *     viewer hasn't voted or is anonymous.
- *   - `endedAt`: computed from `created_at + duration` when status is not
- *     `ACTIVE`, else null. Kick does not surface a separate `ended_at` field
- *     in the inferred payload shape; this synthesis matches the widget's
- *     expectation that resolved/canceled predictions carry a timestamp.
+ *   - `endedAt`: `updated_at` once the prediction is resolved or cancelled,
+ *     else null. Kick has no separate `ended_at` field.
  *
  * Source: `docs/brainstorms/2026-05-22-kick-predictions-discovery-notes.md`.
  */
@@ -43,11 +41,9 @@ const VALID_STATUSES: ReadonlySet<UnifiedPrediction["status"]> = new Set([
  */
 function clampStatus(raw: string): UnifiedPrediction["status"] {
   const upper = raw.toUpperCase();
-  // kick.com bundle hints at additional transition labels beyond ACTIVE
-  // (locked, resolved, canceled, deleted). Map `DELETED` to `CANCELED`
-  // — semantically the prediction is gone, the widget treats both as
-  // terminal non-winning states.
-  if (upper === "DELETED") return "CANCELED";
+  // Kick spells the refunded state `CANCELLED`. `DELETED` is also terminal
+  // and non-winning, so both map to `CANCELED`.
+  if (upper === "CANCELLED" || upper === "DELETED") return "CANCELED";
   if ((VALID_STATUSES as Set<string>).has(upper)) {
     return upper as UnifiedPrediction["status"];
   }
@@ -61,24 +57,21 @@ function normalizeOutcome(raw: KickPredictionOutcomePayload): UnifiedPredictionO
     // Kick does not include color in its payload — see discovery notes.
     color: null,
     totalAmount: raw.total_vote_amount ?? 0,
-    userCount: raw.user_count ?? 0,
+    userCount: raw.vote_count ?? 0,
   };
 }
 
 /**
- * Compute `endedAt` from `created_at + duration` when the prediction is no
- * longer active. Returns null on ACTIVE state or when `created_at` is not
- * parseable.
+ * Kick has no `ended_at`; its last state change (`updated_at`) is the end
+ * time once the prediction is resolved or cancelled.
  */
 function computeEndedAt(
   raw: KickPredictionPayload,
   status: UnifiedPrediction["status"]
 ): string | null {
-  if (status === "ACTIVE") return null;
-  const startMs = Date.parse(raw.created_at);
-  if (!Number.isFinite(startMs)) return null;
-  const durationMs = Math.max(0, raw.duration ?? 0) * 1000;
-  return new Date(startMs + durationMs).toISOString();
+  if (status !== "RESOLVED" && status !== "CANCELED") return null;
+  const endedMs = Date.parse(raw.updated_at);
+  return Number.isFinite(endedMs) ? new Date(endedMs).toISOString() : null;
 }
 
 export interface NormalizeKickPredictionOptions {

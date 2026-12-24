@@ -7,8 +7,8 @@ import type { KickPredictionPayload } from "@backend/api/platforms/kick/kick-typ
 // (ACTIVE / LOCKED / RESOLVED / CANCELED, deleted → CANCELED), outcomes
 // color always null on Kick (icon colors picked at render time on
 // kick.com's side, not in the payload), `user_vote` → viewerOutcomeId /
-// viewerStake mapping, and the synthesized `endedAt` (created_at +
-// duration) for non-ACTIVE statuses. channelId AND channelSlug must both
+// viewerStake mapping, and `endedAt` from `updated_at` once the
+// prediction is resolved or cancelled. channelId AND channelSlug must both
 // be populated from opts so the multiview filter's dual-ID fallback works.
 
 function makeRaw(overrides: Partial<KickPredictionPayload> = {}): KickPredictionPayload {
@@ -17,11 +17,12 @@ function makeRaw(overrides: Partial<KickPredictionPayload> = {}): KickPrediction
     title: "Will Ramee win?",
     state: "ACTIVE",
     outcomes: [
-      { id: "o1", title: "Yes", total_vote_amount: 1000 },
-      { id: "o2", title: "No", total_vote_amount: 500 },
+      { id: "o1", title: "Yes", total_vote_amount: 1000, vote_count: 4 },
+      { id: "o2", title: "No", total_vote_amount: 500, vote_count: 2 },
     ],
     duration: 120,
     created_at: "2026-05-22T19:00:00.000Z",
+    updated_at: "2026-05-22T19:05:00.000Z",
     ...overrides,
   };
 }
@@ -44,7 +45,7 @@ describe("normalizeKickPrediction", () => {
       title: "Yes",
       color: null,
       totalAmount: 1000,
-      userCount: 0,
+      userCount: 4,
     });
     expect(result.endedAt).toBeNull();
     expect(result.winningOutcomeId).toBeNull();
@@ -71,10 +72,18 @@ describe("normalizeKickPrediction", () => {
   it("maps `RESOLVED` state and populates winningOutcomeId", () => {
     const result = normalizeKickPrediction(
       makeRaw({ state: "resolved", winning_outcome_id: "o1" }),
-      { channelId: "12345", channelSlug: "ramee" },
+      { channelId: "12345", channelSlug: "ramee" }
     );
     expect(result.status).toBe("RESOLVED");
     expect(result.winningOutcomeId).toBe("o1");
+  });
+
+  it("maps Kick's `CANCELLED` spelling to CANCELED", () => {
+    const result = normalizeKickPrediction(makeRaw({ state: "CANCELLED" }), {
+      channelId: "12345",
+      channelSlug: "ramee",
+    });
+    expect(result.status).toBe("CANCELED");
   });
 
   it("maps `deleted` state to CANCELED (terminal non-winning)", () => {
@@ -98,7 +107,7 @@ describe("normalizeKickPrediction", () => {
       makeRaw({
         user_vote: { outcome_id: "o1", total_vote_amount: 250 },
       }),
-      { channelId: "12345", channelSlug: "ramee" },
+      { channelId: "12345", channelSlug: "ramee" }
     );
     expect(result.viewerOutcomeId).toBe("o1");
     expect(result.viewerStake).toBe(250);
@@ -113,36 +122,29 @@ describe("normalizeKickPrediction", () => {
     expect(result.viewerStake).toBeNull();
   });
 
-  it("synthesizes endedAt = created_at + duration when status != ACTIVE", () => {
-    const result = normalizeKickPrediction(
-      makeRaw({
-        state: "RESOLVED",
-        winning_outcome_id: "o1",
-        created_at: "2026-05-22T19:00:00.000Z",
-        duration: 120, // 2 minutes
-      }),
-      { channelId: "12345", channelSlug: "ramee" },
-    );
-    expect(result.endedAt).toBe("2026-05-22T19:02:00.000Z");
-  });
+  it.each(["RESOLVED", "CANCELLED"])(
+    "uses updated_at as endedAt once the prediction is %s",
+    (state) => {
+      const result = normalizeKickPrediction(
+        makeRaw({ state, winning_outcome_id: "o1", updated_at: "2026-05-22T19:09:00Z" }),
+        { channelId: "12345", channelSlug: "ramee" }
+      );
+      expect(result.endedAt).toBe("2026-05-22T19:09:00.000Z");
+    }
+  );
 
-  it("returns endedAt: null when status is ACTIVE regardless of duration", () => {
-    const result = normalizeKickPrediction(
-      makeRaw({ state: "ACTIVE", duration: 999 }),
-      { channelId: "12345", channelSlug: "ramee" },
-    );
+  it.each(["ACTIVE", "LOCKED"])("returns endedAt: null while the prediction is %s", (state) => {
+    const result = normalizeKickPrediction(makeRaw({ state }), {
+      channelId: "12345",
+      channelSlug: "ramee",
+    });
     expect(result.endedAt).toBeNull();
   });
 
-  it("returns endedAt: null when created_at is unparseable", () => {
+  it("returns endedAt: null when updated_at is unparseable", () => {
     const result = normalizeKickPrediction(
-      makeRaw({
-        state: "RESOLVED",
-        winning_outcome_id: "o1",
-        created_at: "not-a-date",
-        duration: 60,
-      }),
-      { channelId: "12345", channelSlug: "ramee" },
+      makeRaw({ state: "RESOLVED", winning_outcome_id: "o1", updated_at: "not-a-date" }),
+      { channelId: "12345", channelSlug: "ramee" }
     );
     expect(result.endedAt).toBeNull();
   });
@@ -158,10 +160,10 @@ describe("normalizeKickPrediction", () => {
   });
 
   it("treats winning_outcome_id of empty string as null (defensive)", () => {
-    const result = normalizeKickPrediction(
-      makeRaw({ state: "RESOLVED", winning_outcome_id: "" }),
-      { channelId: "12345", channelSlug: "ramee" },
-    );
+    const result = normalizeKickPrediction(makeRaw({ state: "RESOLVED", winning_outcome_id: "" }), {
+      channelId: "12345",
+      channelSlug: "ramee",
+    });
     expect(result.winningOutcomeId).toBeNull();
   });
 

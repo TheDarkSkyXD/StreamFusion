@@ -173,6 +173,9 @@ class KickPredictionsService {
         channelId: entry.channelId,
         channelSlug: entry.channelSlug,
       });
+      // The endpoint also returns the channel's last prediction long after it
+      // ended. Seed only one that is still running; Pusher delivers the result.
+      if (normalized.status !== "ACTIVE" && normalized.status !== "LOCKED") return;
       kickChatService.emit("predictionUpdate", normalized);
     } catch (error) {
       // Defensive — getLatestPrediction already wraps errors, but nothing in

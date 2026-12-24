@@ -2,7 +2,7 @@ export interface KickPredictionOutcomePayload {
   id: string;
   title: string;
   total_vote_amount: number;
-  user_count?: number;
+  vote_count: number;
 }
 
 export interface KickPredictionUserVote {
@@ -18,6 +18,7 @@ export interface KickPredictionPayload {
   winning_outcome_id?: string | null;
   duration: number;
   created_at: string;
+  updated_at: string;
   user_vote?: KickPredictionUserVote;
 }
 

@@ -81,11 +81,6 @@ async function fetchOnce(
     return { ok: false, kind: classify(res.status), message: `${res.status}` };
   }
 
-  // Body may be:
-  //   - { data: <Prediction> } (Kick's standard envelope on many v2 routes)
-  //   - <Prediction> directly
-  //   - null / empty (no active prediction)
-  // Tolerate all three; return null when no recognizable prediction shape.
   let body: unknown;
   try {
     body = await res.json();
@@ -97,17 +92,14 @@ async function fetchOnce(
   return { ok: true, payload: prediction };
 }
 
+function readRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+/** Kick answers with `{ data: { prediction } }`; anything else means no prediction. */
 function extractPrediction(body: unknown): KickPredictionPayload | null {
-  if (body === null || body === undefined) return null;
-  if (typeof body !== "object") return null;
-  const obj = body as Record<string, unknown>;
-  // Prefer the wrapped `data` envelope when present.
-  const candidate =
-    obj.data && typeof obj.data === "object" ? (obj.data as Record<string, unknown>) : obj;
-  if (typeof candidate.id !== "string" || typeof candidate.state !== "string") {
-    // Doesn't look like a Prediction — treat as "no prediction".
-    return null;
-  }
+  const candidate = readRecord(readRecord(readRecord(body)?.data)?.prediction);
+  if (typeof candidate?.id !== "string" || typeof candidate.state !== "string") return null;
   return candidate as unknown as KickPredictionPayload;
 }
 
