@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ChevronDown,
@@ -13,7 +13,14 @@ import {
   createLucideIcon,
   type LucideIcon,
 } from "lucide-react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type GestureResponderEvent,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path, Rect } from "react-native-svg";
 
@@ -28,6 +35,8 @@ import {
 } from "@mobile/design/tokens";
 
 import { MobileSettingsIcon } from "@mobile/design/settings-icon";
+import type { SeekStoryboard } from "../capabilities/watch";
+import { seekPreviewFrame } from "../domain/seek-preview";
 import { formatWatchLiveMetaParts } from "../domain/watch-live-meta";
 
 const RAIL_ICON = 26;
@@ -58,6 +67,7 @@ export function PlayerControls({
   onSettingsPress,
   onSeekBack,
   onSeekForward,
+  onScrubbingChange,
   onSeekTo,
   onToggleVisible,
   paused,
@@ -65,6 +75,7 @@ export function PlayerControls({
   rewindSeconds = 10,
   fastForwardSeconds = 10,
   seekable,
+  seekPreview,
   platform = "twitch",
   volume = 1,
   visible = true,
@@ -92,6 +103,7 @@ export function PlayerControls({
   readonly onSettingsPress: () => void;
   readonly onSeekBack?: () => void;
   readonly onSeekForward?: () => void;
+  readonly onScrubbingChange?: (scrubbing: boolean) => void;
   readonly onSeekTo?: (positionMs: number) => void;
   readonly onToggleVisible: () => void;
   readonly paused: boolean;
@@ -102,6 +114,7 @@ export function PlayerControls({
   };
   readonly rewindSeconds?: number;
   readonly seekable: boolean;
+  readonly seekPreview?: SeekStoryboard | null;
   readonly volume?: number;
   readonly visible?: boolean;
 }) {
@@ -346,6 +359,10 @@ export function PlayerControls({
                 }
                 durationMs={progress.durationMs}
                 positionMs={progress.positionMs}
+                preview={seekPreview ?? null}
+                {...(onScrubbingChange === undefined
+                  ? {}
+                  : { onScrubbingChange })}
                 {...(onSeekTo === undefined ? {} : { onSeekTo })}
               />
             ) : null}
@@ -467,47 +484,102 @@ function IconControl({
   );
 }
 
+const SEEK_PREVIEW_WIDTH = 160;
+
 function ProgressScrubber({
   color,
   durationMs,
+  onScrubbingChange,
   onSeekTo,
   positionMs,
+  preview,
 }: {
   readonly color: string;
   readonly durationMs: number;
+  readonly onScrubbingChange?: (scrubbing: boolean) => void;
   readonly onSeekTo?: (positionMs: number) => void;
   readonly positionMs: number;
+  readonly preview?: SeekStoryboard | null;
 }) {
+  const [width, setWidth] = useState(0);
+  const [scrubMs, setScrubMs] = useState<number | null>(null);
+  const enabled = onSeekTo !== undefined && durationMs > 0;
+  const shownMs = scrubMs ?? positionMs;
   const ratio =
-    durationMs > 0 ? Math.min(1, Math.max(0, positionMs / durationMs)) : 0;
-  const widthRef = useRef(0);
+    durationMs > 0 ? Math.min(1, Math.max(0, shownMs / durationMs)) : 0;
+  const positionAt = (event: GestureResponderEvent) =>
+    width > 0
+      ? Math.min(
+          durationMs,
+          Math.max(0, (event.nativeEvent.locationX / width) * durationMs),
+        )
+      : shownMs;
+  const scale = preview ? SEEK_PREVIEW_WIDTH / preview.frameWidth : 1;
+  const frame =
+    preview && scrubMs !== null
+      ? seekPreviewFrame(preview, scrubMs / 1000)
+      : null;
   return (
     <View style={styles.scrubberBlock}>
       <Text selectable style={styles.progress} testID="player-progress">
-        {`${formatClock(positionMs)} / ${formatClock(durationMs)}`}
+        {`${formatClock(shownMs)} / ${formatClock(durationMs)}`}
       </Text>
-      <Pressable
+      {preview && frame ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.seekPreview,
+            {
+              height: preview.frameHeight * scale,
+              left: Math.min(
+                Math.max(0, ratio * width - SEEK_PREVIEW_WIDTH / 2),
+                Math.max(0, width - SEEK_PREVIEW_WIDTH),
+              ),
+              width: SEEK_PREVIEW_WIDTH,
+            },
+          ]}
+          testID="player-seek-preview"
+        >
+          <Image
+            source={{ uri: frame.uri }}
+            style={{
+              height: frame.sheetHeight * scale,
+              left: -frame.left * scale,
+              position: "absolute",
+              top: -frame.top * scale,
+              width: frame.sheetWidth * scale,
+            }}
+            testID="player-seek-preview-sheet"
+          />
+        </View>
+      ) : null}
+      <View
         accessibilityLabel="Seek"
         accessibilityRole="adjustable"
-        disabled={onSeekTo === undefined || durationMs <= 0}
-        onLayout={(event) => {
-          widthRef.current = event.nativeEvent.layout.width;
+        collapsable={false}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+        onMoveShouldSetResponder={() => enabled}
+        onResponderGrant={(event) => {
+          setScrubMs(positionAt(event));
+          onScrubbingChange?.(true);
         }}
-        onPress={(event) => {
-          if (!onSeekTo || durationMs <= 0 || widthRef.current <= 0) return;
-          const next = Math.min(
-            durationMs,
-            Math.max(
-              0,
-              (event.nativeEvent.locationX / widthRef.current) * durationMs,
-            ),
-          );
-          onSeekTo(next);
+        onResponderMove={(event) => setScrubMs(positionAt(event))}
+        onResponderRelease={(event) => {
+          const next = positionAt(event);
+          setScrubMs(null);
+          onScrubbingChange?.(false);
+          onSeekTo?.(next);
         }}
+        onResponderTerminate={() => {
+          setScrubMs(null);
+          onScrubbingChange?.(false);
+        }}
+        onResponderTerminationRequest={() => false}
+        onStartShouldSetResponder={() => enabled}
         style={styles.scrubberHit}
         testID="player-scrubber"
       >
-        <View style={styles.scrubberTrack}>
+        <View pointerEvents="none" style={styles.scrubberTrack}>
           <View
             style={[
               styles.scrubberFill,
@@ -519,10 +591,11 @@ function ProgressScrubber({
           pointerEvents="none"
           style={[
             styles.scrubberThumb,
-            { marginLeft: -6, left: `${ratio * 100}%` },
+            scrubMs === null ? null : styles.scrubberThumbActive,
+            { left: `${ratio * 100}%` },
           ]}
         />
-      </Pressable>
+      </View>
     </View>
   );
 }
@@ -660,6 +733,7 @@ const styles = StyleSheet.create({
   },
   scrubberBlock: {
     gap: 6,
+    position: "relative",
     marginBottom: mobileSpacing.xSmall,
   },
   scrubberHit: {
@@ -677,10 +751,26 @@ const styles = StyleSheet.create({
   scrubberFill: {
     height: "100%",
   },
+  scrubberThumbActive: {
+    height: 16,
+    marginLeft: -8,
+    top: 4,
+    width: 16,
+  },
+  seekPreview: {
+    backgroundColor: mobileColors.background,
+    borderColor: mobileColors.border,
+    borderRadius: mobileRadii.medium,
+    borderWidth: 1,
+    bottom: 52,
+    overflow: "hidden",
+    position: "absolute",
+  },
   scrubberThumb: {
     backgroundColor: mobileColors.textPrimary,
     borderRadius: mobileRadii.full,
     height: 12,
+    marginLeft: -6,
     position: "absolute",
     top: 6,
     width: 12,

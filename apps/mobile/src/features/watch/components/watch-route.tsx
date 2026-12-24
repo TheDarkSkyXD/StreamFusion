@@ -223,6 +223,7 @@ function WatchSessionRoute({
   const [tab, setTab] = useState<WatchTab>(defaultTab);
   const [tabTarget, setTabTarget] = useState(tabTargetKey);
   const [toolSheet, setToolSheet] = useState<WatchToolSheet>(null);
+  const [scrubbing, setScrubbing] = useState(false);
   if (tabTarget !== tabTargetKey) {
     setTabTarget(tabTargetKey);
     setTab(target.media ? "comments" : "chat");
@@ -358,6 +359,14 @@ function WatchSessionRoute({
     queryKey: inspectionQueryKey,
     refetchInterval: target.media ? false : 30_000,
   });
+  const seekPreviews = screen.runtime.seekPreviews;
+  const seekPreview = useQuery({
+    enabled: seekPreviews !== undefined && target.media?.kind === "video",
+    queryFn: ({ signal }) =>
+      seekPreviews?.read({ signal, target }) ?? Promise.resolve(null),
+    queryKey: ["watch-seek-preview", ...inspectionQueryKey],
+    staleTime: Infinity,
+  });
   useEffect(() => {
     void screen.adblock?.load().then(setAdblockView);
   }, [screen.adblock]);
@@ -381,7 +390,7 @@ function WatchSessionRoute({
     },
     [peek, revealControls, session, toolSheet],
   );
-  const controlsForcedVisible = !playing || toolSheet !== null;
+  const controlsForcedVisible = !playing || toolSheet !== null || scrubbing;
   useEffect(() => {
     if (controlsForcedVisible) {
       return undefined;
@@ -407,6 +416,8 @@ function WatchSessionRoute({
       followBusy={channelFollow.follow.kind === "pending"}
       followed={channelFollow.follow.kind === "guest-present"}
       inspection={inspection.data ?? null}
+      seekPreview={seekPreview.data ?? null}
+      onScrubbingChange={setScrubbing}
       onChatRetry={() => screen.chat.retry()}
       controlsVisible={showControls}
       liveAlerts={liveAlerts}

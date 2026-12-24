@@ -7,6 +7,7 @@ import type {
   LivePlaybackSources,
   PlaybackCompatibilityPolicy,
   RecordedPlaybackSources,
+  SeekPreviewReader,
   WatchInspectionReader,
   WatchRuntime,
   WatchSessionIdSource,
@@ -25,11 +26,15 @@ export function createWatchRuntime(input: {
   readonly policy: PlaybackCompatibilityPolicy;
   readonly protection: FocusedPlaybackProtectionPort;
   readonly recorded?: RecordedPlaybackSources;
+  readonly seekPreviews?: SeekPreviewReader;
   readonly sessionIds: WatchSessionIdSource;
   readonly sources: LivePlaybackSources;
 }): WatchRuntime {
   return {
     inspection: input.inspection,
+    ...(input.seekPreviews === undefined
+      ? {}
+      : { seekPreviews: input.seekPreviews }),
     resolveSource: (target, signal) =>
       resolveWatchSource(input.sources, input.recorded, target, signal),
     session: createFocusedWatchSession(input),

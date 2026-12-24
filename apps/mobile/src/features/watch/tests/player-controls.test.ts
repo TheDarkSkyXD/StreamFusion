@@ -45,7 +45,20 @@ vi.mock("react-native", async () => {
     StyleSheet: { create: (styles: unknown) => styles, absoluteFill: {} },
     Text: host("span"),
     ScrollView: host("div"),
-    View: host("div"),
+    Image: (props: Record<string, unknown>) =>
+      createElement("img", {
+        "data-testid": props.testID,
+        "data-uri": (props.source as { uri?: string } | undefined)?.uri,
+      }),
+    View: (props: Record<string, unknown>) => {
+      if (typeof props.testID === "string")
+        pressableProps.set(props.testID, props);
+      return createElement(
+        "div",
+        { "data-testid": props.testID },
+        props.children,
+      );
+    },
   };
 });
 
@@ -123,6 +136,13 @@ function renderVodControls(options: Parameters<typeof PlayerControls>[0]) {
     render,
     unmount: () => act(() => root.unmount()),
   };
+}
+
+function scrub(handler: string, locationX: number) {
+  const respond = pressableProps.get("player-scrubber")?.[handler];
+  if (typeof respond !== "function")
+    throw new Error(`Scrubber ${handler} is missing.`);
+  respond({ nativeEvent: { locationX } });
 }
 
 function findRendered(container: HTMLElement, testId: string) {
@@ -537,16 +557,87 @@ describe("player controls chrome", () => {
         ...options,
         progress: { durationMs: 90_000, positionMs: 20_000 },
       });
-      const onPress = pressableProps.get("player-scrubber")?.onPress;
-      if (typeof onPress !== "function")
-        throw new Error("Scrubber press handler is missing.");
-      onPress({ nativeEvent: { locationX: 75 } });
+      scrub("onResponderGrant", 75);
+      scrub("onResponderRelease", 75);
       expect(seekTargets).toEqual([22_500]);
       expect(findRendered(rendered.container, "player-live-badge")).toBeNull();
     } finally {
       rendered.unmount();
     }
   });
+
+  it("previews the storyboard frame while dragging and seeks on release", () => {
+    const seekTargets: number[] = [];
+    const options = {
+      ...base,
+      onSeekTo: (positionMs: number) => seekTargets.push(positionMs),
+      progress: { durationMs: 1_000_000, positionMs: 0 },
+      seekPreview: {
+        columns: 5,
+        count: 100,
+        frameHeight: 124,
+        frameWidth: 220,
+        intervalSeconds: 10,
+        rows: 10,
+        sheets: ["https://cdn.example/s-0.jpg", "https://cdn.example/s-1.jpg"],
+      },
+      seekable: true,
+    };
+    const rendered = renderVodControls(options);
+    try {
+      const layout = pressableProps.get("player-scrubber")?.onLayout;
+      if (typeof layout !== "function") throw new Error("layout");
+      act(() => layout({ nativeEvent: { layout: { width: 400 } } }));
+      expect(
+        findRendered(rendered.container, "player-seek-preview"),
+      ).toBeNull();
+      act(() => scrub("onResponderGrant", 40));
+      act(() => scrub("onResponderMove", 230));
+      expect(
+        findRendered(
+          rendered.container,
+          "player-seek-preview-sheet",
+        )?.getAttribute("data-uri"),
+      ).toBe("https://cdn.example/s-1.jpg");
+      expect(
+        findRendered(rendered.container, "player-progress")?.textContent,
+      ).toContain("9:35 / 16:40");
+      expect(seekTargets).toEqual([]);
+      act(() => scrub("onResponderRelease", 230));
+      expect(seekTargets).toEqual([575_000]);
+      expect(
+        findRendered(rendered.container, "player-seek-preview"),
+      ).toBeNull();
+    } finally {
+      rendered.unmount();
+    }
+  });
+
+  it.each(["onResponderRelease", "onResponderTerminate"])(
+    "reports a scrub from grant until %s so the controls stay up",
+    (end) => {
+      const scrubbing: boolean[] = [];
+      const rendered = renderVodControls({
+        ...base,
+        onScrubbingChange: (active: boolean) => scrubbing.push(active),
+        onSeekTo: () => undefined,
+        progress: { durationMs: 90_000, positionMs: 0 },
+        seekable: true,
+      });
+      try {
+        const layout = pressableProps.get("player-scrubber")?.onLayout;
+        if (typeof layout !== "function") throw new Error("layout");
+        act(() => layout({ nativeEvent: { layout: { width: 300 } } }));
+        act(() => scrub("onResponderGrant", 30));
+        act(() => scrub("onResponderMove", 90));
+        expect(scrubbing).toEqual([true]);
+        act(() => scrub(end, 90));
+        expect(scrubbing).toEqual([true, false]);
+      } finally {
+        rendered.unmount();
+      }
+    },
+  );
 
   it("shows an adblock shield on the rail when filtering is active", () => {
     const active = descendants(

@@ -48,6 +48,7 @@ import type {
   WatchPeek,
   WatchRuntime,
   WatchTab,
+  SeekStoryboard,
   WatchTarget,
 } from "../capabilities/watch";
 import { composeWatchView, resolveWatchCopy } from "../domain/watch-view";
@@ -139,6 +140,7 @@ export function WatchScreen({
   onOpenChannel,
   onOpenEngagement,
   onOpenRelated,
+  seekPreview,
   onToggleLiveAlerts,
   onRefresh,
   onRetry,
@@ -148,6 +150,7 @@ export function WatchScreen({
   onSelectQuality,
   onSeekBack,
   onSeekForward,
+  onScrubbingChange,
   onSeekTo,
   onToggleFullscreen,
   onToggleControls,
@@ -197,6 +200,7 @@ export function WatchScreen({
   readonly onOpenEngagement?: () => void;
   /** Opens another channel, from the related list or a raid leaving this one. */
   readonly onOpenRelated: (channel: StreamChannelIdentity) => void;
+  readonly seekPreview?: SeekStoryboard | null;
   readonly onToggleLiveAlerts?: () => void;
   readonly onRefresh?: () => void;
   readonly onRetry: () => void;
@@ -206,6 +210,7 @@ export function WatchScreen({
   readonly onPlayPause?: () => void;
   readonly onSeekBack?: () => void;
   readonly onSeekForward?: () => void;
+  readonly onScrubbingChange?: (scrubbing: boolean) => void;
   readonly onSeekTo?: (positionMs: number) => void;
   readonly onToggleControls?: () => void;
   readonly onToggleFullscreen?: () => void;
@@ -332,6 +337,7 @@ export function WatchScreen({
             {...(rewindSeconds === undefined ? {} : { rewindSeconds })}
             {...(onSeekBack === undefined ? {} : { onSeekBack })}
             {...(onSeekForward === undefined ? {} : { onSeekForward })}
+            {...(onScrubbingChange === undefined ? {} : { onScrubbingChange })}
             {...(onSeekTo === undefined
               ? {}
               : {
@@ -344,6 +350,7 @@ export function WatchScreen({
             platform={target.platform}
             progress={peek.progress}
             seekable={peek.progress.seekable}
+            seekPreview={seekPreview ?? null}
             volume={peek.volume}
           />
         ) : null}

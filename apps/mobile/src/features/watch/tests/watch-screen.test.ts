@@ -941,6 +941,30 @@ describe("watch screen", () => {
       .find((node) => node.props.testID === "watch-settings-speed")
       ?.props.onPress?.();
     expect(pages.at(-1)).toBe("speed");
+    const storyboard = {
+      columns: 5,
+      count: 9,
+      frameHeight: 124,
+      frameWidth: 220,
+      intervalSeconds: 10,
+      rows: 10,
+      sheets: ["https://cdn.example/s-0.jpg"],
+    };
+    expect(
+      descendants(
+        WatchScreen({
+          ...props,
+          seekPreview: storyboard,
+          target: recordedTarget,
+        }),
+      ).some((node) => node.props.seekPreview === storyboard),
+    ).toBe(true);
+    const onScrubbingChange = () => undefined;
+    expect(
+      descendants(WatchScreen({ ...props, onScrubbingChange })).some(
+        (node) => node.props.onScrubbingChange === onScrubbingChange,
+      ),
+    ).toBe(true);
     if (props.peek?.kind !== "active") throw new Error("Missing active player");
     const fullscreen = descendants(
       WatchScreen({

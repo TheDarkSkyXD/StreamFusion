@@ -491,8 +491,27 @@ export interface WatchSessionIdSource {
   create(): string;
 }
 
+/** Sprite sheets of evenly spaced frames from a recording, for scrubbing. */
+export type SeekStoryboard = {
+  readonly columns: number;
+  readonly count: number;
+  readonly frameHeight: number;
+  readonly frameWidth: number;
+  readonly intervalSeconds: number;
+  readonly rows: number;
+  readonly sheets: readonly string[];
+};
+
+export interface SeekPreviewReader {
+  read(input: {
+    readonly signal: AbortSignal;
+    readonly target: WatchTarget;
+  }): Promise<SeekStoryboard | null>;
+}
+
 export interface WatchRuntime {
   readonly inspection: WatchInspectionReader;
+  readonly seekPreviews?: SeekPreviewReader;
   resolveSource(
     target: WatchTarget,
     signal: AbortSignal,

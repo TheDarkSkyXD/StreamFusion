@@ -20,6 +20,7 @@ import { createKickVideoPlaybackSource } from "../adapters/kick/kick-vod-playbac
 import { createPlaybackCompatibilityPolicy } from "../adapters/playback-compatibility-policy";
 import { createTwitchClipPlaybackSource } from "../adapters/twitch/twitch-clip-playback-source";
 import { createTwitchLivePlaybackSource } from "../adapters/twitch/twitch-live-playback-source";
+import { createTwitchSeekPreviewReader } from "../adapters/twitch/twitch-seek-preview-reader";
 import { createTwitchVodPlaybackSource } from "../adapters/twitch/twitch-vod-playback-source";
 import { createWatchChatSession } from "@mobile/features/chat/adapters/create-watch-chat-session";
 import type { WatchChatSession } from "@mobile/features/chat/capabilities/watch-chat";
@@ -56,10 +57,12 @@ export function createGuestWatchScreen(input: {
   return {
     ...(filtering === undefined ? {} : { adblock: filtering }),
     ...(playlistProxy === undefined ? {} : { playlistProxy }),
-    chat: input.chat ?? createWatchChatSession({
-      fetch: input.fetch,
-      randomUuid: () => input.sessionIds.create(),
-    }),
+    chat:
+      input.chat ??
+      createWatchChatSession({
+        fetch: input.fetch,
+        randomUuid: () => input.sessionIds.create(),
+      }),
     ...(input.chatInteractions === undefined
       ? {}
       : { chatInteractions: input.chatInteractions }),
@@ -90,6 +93,7 @@ export function createGuestWatchScreen(input: {
       ),
       protection: createMemoryPlaybackProtection(),
       sessionIds: input.sessionIds,
+      seekPreviews: createTwitchSeekPreviewReader({ fetch: input.fetch }),
       recorded: {
         kickClip: createKickClipPlaybackSource({ fetch: input.fetch }),
         kickVideo: createKickVideoPlaybackSource({ fetch: input.fetch }),
