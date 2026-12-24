@@ -2,9 +2,17 @@ import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
+const startup = vi.hoisted(() => [] as string[]);
 const registry = vi.hoisted(() => ({
-  registerComponent: vi.fn<(name: string, factory: () => ComponentType) => void>(),
+  registerComponent: vi.fn<(name: string, factory: () => ComponentType) => void>(() => {
+    startup.push("registered");
+  }),
 }));
+
+vi.mock("react-native-url-polyfill/auto", () => {
+  startup.push("url-polyfill");
+  return {};
+});
 
 vi.mock("react-native", () => ({ AppRegistry: registry }));
 vi.mock("react-native-safe-area-context", async () => {
@@ -36,4 +44,8 @@ it("the registered Android app supplies safe-area insets to its screens", () => 
   expect(registration?.[0]).toBe("main");
   if (!registration) throw new Error("The app was not registered");
   expect(renderToStaticMarkup(createElement(registration[1]()))).toBe("<div>top:24</div>");
+});
+
+it("installs the standard URL before the app loads, because React Native's own URL cannot read app links", () => {
+  expect(startup).toEqual(["url-polyfill", "registered"]);
 });

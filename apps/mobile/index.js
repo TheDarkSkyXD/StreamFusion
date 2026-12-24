@@ -1,3 +1,4 @@
+import "react-native-url-polyfill/auto";
 import { createElement } from "react";
 import { AppRegistry } from "react-native";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
