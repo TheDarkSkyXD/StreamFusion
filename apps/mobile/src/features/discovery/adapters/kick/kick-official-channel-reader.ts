@@ -10,7 +10,6 @@ import { requestInit } from "../../utils/optional";
 import { kickTags, kickVerified } from "../../utils/catalog-fields";
 import { readKickPublicChannelVideos } from "./kick-public-videos";
 import {
-  canonicalTimestamp,
   identifierField,
   numberField,
   stringField,
@@ -18,6 +17,7 @@ import {
 import {
   kickFollowerCount,
   kickPublicChannelUrl,
+  kickStartedAt,
   mapKickPublicChannel,
   mapKickPublicLive,
 } from "./kick-public-catalog";
@@ -202,9 +202,6 @@ function toLive(record: Record<string, unknown>, channel: Channel): Stream {
     recordField(record, "stream") ??
     recordField(record, "livestream") ??
     record;
-  const startedAt =
-    canonicalTimestamp(stringField(stream, "start_time")) ??
-    canonicalTimestamp(stringField(stream, "started_at"));
   return {
     channelAvatar: channel.avatarUrl,
     channelDisplayName: channel.displayName,
@@ -214,7 +211,7 @@ function toLive(record: Record<string, unknown>, channel: Channel): Stream {
     isLive: true,
     language: stringField(stream, "language"),
     platform: "kick",
-    startedAt: startedAt ?? null,
+    startedAt: kickStartedAt(stream),
     tags: kickTags(stream).length > 0 ? kickTags(stream) : kickTags(record),
     thumbnailUrl:
       stringField(stream, "thumbnail_url") || stringField(stream, "thumbnail"),

@@ -1,6 +1,7 @@
 import type { Category, Channel, Stream } from "@streamfusion/core/content";
 
 import { kickTags, kickVerified } from "../../utils/catalog-fields";
+import { canonicalTimestamp } from "../../utils/helix-media";
 
 export const KICK_PUBLIC_ACCEPT = { Accept: "application/json" } as const;
 export const KICK_FEATURED_LIVESTREAMS =
@@ -39,6 +40,18 @@ export function kickChatroomId(value: unknown): string {
   return identifier(record, "chatroom_id");
 }
 
+/** Kick's public endpoints send UTC start times as "YYYY-MM-DD HH:MM:SS" without a zone. */
+export function kickStartedAt(
+  record: Record<string, unknown>,
+): Stream["startedAt"] {
+  const value =
+    stringField(record, "start_time") || stringField(record, "started_at");
+  const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
+    ? `${value.replace(" ", "T")}Z`
+    : value;
+  return canonicalTimestamp(iso) ?? null;
+}
+
 export function mapKickPublicStreams(value: unknown): readonly Stream[] {
   return records(value).flatMap((record) => {
     const channel = objectField(record, "channel") ?? record;
@@ -49,6 +62,8 @@ export function mapKickPublicStreams(value: unknown): readonly Stream[] {
       stringField(record, "broadcaster_username");
     if (id === "" || channelName === "") return [];
     const category = firstCategory(record);
+    const channelId =
+      identifier(channel, "id") || identifier(record, "channel_id");
     return [
       {
         channelAvatar:
@@ -56,16 +71,15 @@ export function mapKickPublicStreams(value: unknown): readonly Stream[] {
           stringField(user, "profile_pic") ||
           stringField(user, "profile_picture"),
         channelDisplayName: stringField(user, "username") || channelName,
-        channelId:
-          identifier(channel, "id") || identifier(record, "channel_id"),
+        channelId,
         channelName,
         id,
         isLive: record.is_live !== false,
         language: stringField(record, "language"),
         platform: "kick" as const,
-        startedAt: null,
+        startedAt: kickStartedAt(record),
         tags: kickTags(record),
-        thumbnailUrl: thumbnailUrl(record),
+        thumbnailUrl: thumbnailUrl(record) || kickChannelThumbnail(channelId),
         title:
           stringField(record, "session_title") || stringField(record, "title"),
         viewerCount: Math.max(
@@ -167,9 +181,12 @@ export function mapKickPublicLive(
     isLive: true,
     language: stringField(live, "language") || stringField(record, "language"),
     platform: "kick",
-    startedAt: null,
+    startedAt: kickStartedAt(live),
     tags: kickTags(live).length > 0 ? kickTags(live) : kickTags(record),
-    thumbnailUrl: thumbnailUrl(live) || thumbnailUrl(record),
+    thumbnailUrl:
+      thumbnailUrl(live) ||
+      thumbnailUrl(record) ||
+      kickChannelThumbnail(identifier(live, "channel_id") || channel.id),
     title:
       stringField(live, "session_title") ||
       stringField(live, "title") ||
@@ -203,6 +220,13 @@ function firstCategory(
     if (id !== "" && name !== "") return { id, name };
   }
   return null;
+}
+
+/** The channel endpoint sends a null thumbnail; Kick's lists use this URL for the same live channel. */
+function kickChannelThumbnail(channelId: string): string {
+  return channelId === ""
+    ? ""
+    : `https://web.kick.com/api/v1/channels/${encodeURIComponent(channelId)}/thumbnail.jpeg?height=720`;
 }
 
 function thumbnailUrl(record: Record<string, unknown>): string {
