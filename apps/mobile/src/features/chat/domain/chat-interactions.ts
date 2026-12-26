@@ -9,6 +9,11 @@ import type {
 } from "../capabilities/chat-interactions";
 import type { WatchChatConnectInput } from "../capabilities/watch-chat";
 import type { ChatDisplaySettingsSession } from "@mobile/features/settings/capabilities/chat-display-settings";
+import {
+  compileSlashCommand,
+  slashCommandHelp,
+  slashCommandsFor,
+} from "./chat-slash-commands";
 
 const INITIAL: ChatInteractionView = {
   access: "checking",
@@ -79,7 +84,14 @@ export function createChatInteractions(
           access: result.allowed ? "ready" : "blocked",
           detail: result.detail,
           viewerUsername: result.allowed ? result.username : undefined,
+          role: "viewer",
         });
+      if (result.allowed && current === generation) {
+        const role = await commands
+          .role(target, abort.signal)
+          .catch(() => "viewer" as const);
+        if (current === generation) update({ role });
+      }
     } catch {
       if (current === generation)
         update({
@@ -208,6 +220,32 @@ export function createChatInteractions(
       loadCosmetics(visibleUserIds);
     }, 30_000);
   };
+  const describe = (result: ChatCommandResult) =>
+    result.kind === "sent" ? "Message sent." : (result.detail ?? "Completed.");
+  const report = (result: ChatCommandResult): ChatCommandResult => {
+    update({ detail: describe(result) });
+    return result;
+  };
+  /** Runs one platform request while the composer shows it as sending. */
+  const deliver = async (
+    request: (signal: AbortSignal) => Promise<ChatCommandResult>,
+  ): Promise<ChatCommandResult> => {
+    const current = generation;
+    update({ sending: true });
+    let result: ChatCommandResult;
+    try {
+      result = await request(abort.signal);
+    } catch {
+      result = {
+        kind: "uncertain",
+        detail:
+          "Delivery could not be confirmed. Check chat before trying again.",
+      };
+    }
+    if (current !== generation) return result;
+    update({ sending: false, detail: describe(result) });
+    return result;
+  };
   const invalidate = () => {
     resetCosmetics();
     generation += 1;
@@ -216,6 +254,7 @@ export function createChatInteractions(
     update({
       access: "checking",
       sending: false,
+      role: "viewer",
       detail: "Checking chat access.",
       emotes: [],
       recentEmotes: [],
@@ -280,34 +319,34 @@ export function createChatInteractions(
           kind: "blocked",
           detail: "Enter a message of at most 500 characters.",
         };
-      const current = generation;
-      update({ sending: true });
-      let result: ChatCommandResult;
-      try {
-        result = await commands.send(
-          target,
-          message,
-          replyId ?? null,
-          abort.signal,
+      const chatTarget = target;
+      const role = view.role ?? "viewer";
+      const available = slashCommandsFor(chatTarget.platform, role);
+      const command = compileSlashCommand(message, available, role);
+      if (command === null)
+        return deliver((signal) =>
+          commands.send(chatTarget, message, replyId ?? null, signal),
         );
-      } catch {
-        result = {
-          kind: "uncertain",
-          detail:
-            "Delivery could not be confirmed. Check chat before trying again.",
-        };
+      if (command.kind === "error")
+        return report({ kind: "blocked", detail: command.detail });
+      const { effect } = command;
+      switch (effect.kind) {
+        case "help":
+          return report({
+            kind: "completed",
+            detail: slashCommandHelp(effect.query, available),
+          });
+        case "notice":
+          return report({ kind: "completed", detail: effect.message });
+        case "send":
+          return deliver((signal) =>
+            commands.send(chatTarget, effect.text, null, signal),
+          );
+        case "provider":
+          return deliver((signal) =>
+            commands.run(chatTarget, effect.action, effect.scopes, signal),
+          );
       }
-      if (current !== generation) return result;
-      update({
-        sending: false,
-        detail:
-          result.kind === "sent"
-            ? "Message sent."
-            : "detail" in result
-              ? result.detail
-              : "Completed.",
-      });
-      return result;
     },
     rememberEmote(emote) {
       if (!target || recorded || !view.emotes.includes(emote)) return;

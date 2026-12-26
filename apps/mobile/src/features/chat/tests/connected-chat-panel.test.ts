@@ -59,6 +59,8 @@ describe("moderation live chat lifecycle", () => {
       }),
       send: async () => ({ kind: "blocked", detail: "Sign in" }),
       userAction: async () => ({ kind: "blocked", detail: "Sign in" }),
+      role: async () => "viewer" as const,
+      run: async () => ({ kind: "completed" as const }),
     };
     const container = document.createElement("div");
     const root = createRoot(container);

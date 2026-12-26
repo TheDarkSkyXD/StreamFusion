@@ -4,6 +4,7 @@ import type {
   ChatCommandResult,
 } from "../capabilities/chat-interactions";
 import { array, object, string } from "../utils/provider-json";
+import { createChatSlashCommandRunner } from "./chat-slash-command-runner";
 
 export function createPlatformChatCommands(input: {
   readonly access: AuthenticatedPlatformAccess;
@@ -11,6 +12,7 @@ export function createPlatformChatCommands(input: {
   readonly openUrl: (url: string) => Promise<void>;
 }): ChatCommands {
   return {
+    ...createChatSlashCommandRunner(input),
     subscribe: (listener) => input.access.subscribe(listener),
     async access(target) {
       const access = await input.access.read(target.platform, [

@@ -16,6 +16,8 @@ const commands: ChatCommands = {
   subscribe: () => () => undefined,
   send: async () => ({ kind: "sent", messageId: "sent" }),
   userAction: async () => ({ kind: "completed" }),
+  role: async () => "viewer" as const,
+  run: async () => ({ kind: "completed" as const }),
 };
 const emotes = { read: async () => ({ emotes: [], failures: [] }) };
 afterEach(() => vi.useRealTimers());

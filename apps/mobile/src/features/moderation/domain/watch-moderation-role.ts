@@ -5,11 +5,13 @@ import type {
 } from "../capabilities/moderation";
 import { moderationScopes } from "./moderation-controller";
 
+export type WatchModerationRole = "broadcaster" | "moderator";
+
 export type WatchModerationRoleReader = {
   readonly read: (
     channel: ModerationChannel,
     signal: AbortSignal,
-  ) => Promise<boolean>;
+  ) => Promise<WatchModerationRole | null>;
   readonly subscribe: AuthenticatedPlatformAccess["subscribe"];
 };
 
@@ -23,10 +25,10 @@ export async function readWatchModerationRole({
   readonly gateway: Pick<ModerationGateway, "verify">;
   readonly channel: ModerationChannel;
   readonly signal: AbortSignal;
-}): Promise<boolean> {
+}): Promise<WatchModerationRole | null> {
   try {
     const identity = await access.read(channel.platform);
-    if (signal.aborted || identity.kind !== "ready") return false;
+    if (signal.aborted || identity.kind !== "ready") return null;
     const scopes =
       channel.platform === "twitch" && identity.userId === channel.id
         ? []
@@ -38,17 +40,17 @@ export async function readWatchModerationRole({
       credential.userId !== identity.userId ||
       credential.generation !== identity.generation
     )
-      return false;
+      return null;
     const role = await gateway.verify(channel, credential, signal);
-    if (signal.aborted || role.kind !== "success") return false;
+    if (signal.aborted || role.kind !== "success") return null;
     const latest = await access.read(channel.platform);
-    return (
-      !signal.aborted &&
+    return !signal.aborted &&
       latest.kind === "ready" &&
       latest.userId === credential.userId &&
       latest.generation === credential.generation
-    );
+      ? role.value
+      : null;
   } catch {
-    return false;
+    return null;
   }
 }

@@ -120,6 +120,8 @@ describe("chat mentions", () => {
         subscribe: () => () => undefined,
         send: async () => ({ kind: "sent", messageId: "m" }),
         userAction: async () => ({ kind: "completed" }),
+        role: async () => "viewer" as const,
+        run: async () => ({ kind: "completed" as const }),
       },
       { read: async () => ({ emotes: [], failures: [] }) },
     );

@@ -119,6 +119,8 @@ function WorkspaceStory() {
         subscribe: () => () => {},
         send: async () => ({ kind: "sent", messageId: "preview-message" }),
         userAction: async () => ({ kind: "completed" }),
+        role: async () => "viewer",
+        run: async () => ({ kind: "completed" }),
       },
       { read: async () => ({ emotes: [], failures: [] }) },
     );

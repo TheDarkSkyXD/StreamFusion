@@ -37,6 +37,8 @@ function interactions(failure = false): ChatInteractions {
         kind: "blocked",
         detail: "Complete reporting in the platform's user menu.",
       }),
+      role: async () => "moderator",
+      run: async () => ({ kind: "completed", detail: "Chat cleared." }),
     },
     {
       read: async () => ({

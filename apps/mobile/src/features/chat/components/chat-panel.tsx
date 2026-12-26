@@ -59,6 +59,10 @@ import {
   mentionRange,
   mentionSuggestions,
 } from "../domain/chat-mentions";
+import {
+  slashCommandSuggestions,
+  slashCommandsFor,
+} from "../domain/chat-slash-commands";
 import { applyWatchChatModeration } from "../domain/apply-watch-chat-moderation";
 
 const READ_ONLY: ChatInteractionView = {
@@ -171,9 +175,10 @@ function ChatPanelBody({
     const result = await interactions.send(sentDraft, reply?.id);
     if (result.kind === "uncertain")
       setSendNotice(`Message to ${channelName}: ${result.detail}`);
-    if (result.kind === "sent") {
+    if (result.kind === "sent" || result.kind === "completed") {
       if (epoch !== composerEpoch.current) {
-        setSendNotice(`Message sent to ${channelName}.`);
+        if (result.kind === "sent")
+          setSendNotice(`Message sent to ${channelName}.`);
         return;
       }
       setDraft((currentDraft) =>
@@ -284,6 +289,22 @@ function ChatPanelBody({
     requestAnimationFrame(() =>
       input.current?.setSelection?.(next.cursor, next.cursor),
     );
+  };
+  const commandChoices = useMemo(
+    () =>
+      view.access === "ready" && targetPlatform
+        ? slashCommandSuggestions(
+            draft,
+            slashCommandsFor(targetPlatform, view.role ?? "viewer"),
+          )
+        : [],
+    [draft, targetPlatform, view.access, view.role],
+  );
+  const chooseCommand = (name: string) => {
+    const next = `/${name} `;
+    setDraft(next);
+    setCursor(next.length);
+    input.current?.focus();
   };
   const matches = useMemo(
     () =>
@@ -743,6 +764,34 @@ function ChatPanelBody({
               </View>
             </MobileBottomSheet>
           ) : null}
+          {commandChoices.length ? (
+            <ScrollView
+              keyboardShouldPersistTaps="always"
+              style={styles.commands}
+              testID="chat-command-suggestions"
+            >
+              {commandChoices.map((command) => (
+                <Pressable
+                  key={command.name}
+                  accessibilityLabel={`/${command.name}: ${command.description}`}
+                  accessibilityRole="button"
+                  onPress={() => chooseCommand(command.name)}
+                  style={({ pressed }) => [
+                    styles.command,
+                    pressed ? styles.commandPressed : null,
+                  ]}
+                  testID={`chat-command-${command.name}`}
+                >
+                  <Text numberOfLines={1} style={styles.commandUsage}>
+                    {command.usage}
+                  </Text>
+                  <Text numberOfLines={2} style={mobileType.caption}>
+                    {command.description}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
           {mentionChoices.length ? (
             <ScrollView
               horizontal
@@ -843,6 +892,19 @@ const styles = StyleSheet.create({
   emote: { width: 28, height: 28 },
   quickEmotes: { flexDirection: "row", gap: mobileSpacing.xSmall },
   mentions: { flexDirection: "row", gap: mobileSpacing.xSmall },
+  commands: {
+    maxHeight: 220,
+    backgroundColor: mobileColors.surfaceRaised,
+    borderRadius: mobileRadii.medium,
+  },
+  command: {
+    minHeight: mobileSizing.minimumTouchTarget,
+    justifyContent: "center",
+    paddingHorizontal: mobileSpacing.medium,
+    paddingVertical: mobileSpacing.xSmall,
+  },
+  commandPressed: { backgroundColor: mobileColors.surface },
+  commandUsage: { ...mobileType.body, color: mobileColors.textPrimary },
   quickEmoteChoice: {
     width: 48,
     height: 48,

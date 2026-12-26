@@ -90,11 +90,63 @@ export interface ChatCosmeticsReader {
 
 export type ChatCommandResult =
   | { readonly kind: "sent"; readonly messageId: string }
-  | { readonly kind: "completed" }
+  | { readonly kind: "completed"; readonly detail?: string }
   | {
       readonly kind: "blocked" | "failed" | "uncertain";
       readonly detail: string;
     };
+
+export type ChatCommandRole = "viewer" | "moderator" | "broadcaster";
+
+export type ChatSettingsPatch = {
+  readonly slowMode?: boolean;
+  readonly slowSeconds?: number;
+  readonly followersOnly?: boolean;
+  readonly followerMinutes?: number;
+  readonly subscribersOnly?: boolean;
+  readonly emoteOnly?: boolean;
+  readonly uniqueChat?: boolean;
+};
+
+/** A slash command that the platform runs for the signed-in account. */
+export type ChatProviderAction =
+  | { readonly kind: "members"; readonly list: "moderators" | "vips" }
+  | { readonly kind: "color"; readonly color: string }
+  | {
+      readonly kind: "whisper";
+      readonly login: string;
+      readonly message: string;
+    }
+  | {
+      readonly kind: "block" | "unblock" | "unban" | "shoutout" | "raid";
+      readonly login: string;
+    }
+  | { readonly kind: "ban"; readonly login: string; readonly reason: string }
+  | {
+      readonly kind: "timeout";
+      readonly login: string;
+      readonly seconds: number;
+      readonly reason: string;
+    }
+  | { readonly kind: "clear" | "unraid" }
+  | { readonly kind: "chat-settings"; readonly settings: ChatSettingsPatch }
+  | { readonly kind: "pin" | "announce"; readonly message: string }
+  | {
+      readonly kind: "suspicious";
+      readonly login: string;
+      readonly status: "ACTIVE_MONITORING" | "RESTRICTED";
+    }
+  | {
+      readonly kind: "membership";
+      readonly group: "moderators" | "vips";
+      readonly operation: "add" | "remove";
+      readonly login: string;
+    }
+  | {
+      readonly kind: "commercial";
+      readonly length: 30 | 60 | 90 | 120 | 150 | 180;
+    }
+  | { readonly kind: "marker"; readonly description: string };
 
 export type ChatInteractionView = {
   readonly displayPreferences?: ChatDisplayPreferences;
@@ -102,6 +154,8 @@ export type ChatInteractionView = {
   readonly detail: string;
   /** Login of the signed-in account once chat access is ready. */
   readonly viewerUsername?: string | undefined;
+  /** The signed-in account's role in this channel, which decides its slash commands. */
+  readonly role?: ChatCommandRole;
   readonly sending: boolean;
   readonly emotes: readonly ChatEmote[];
   readonly recentEmotes: readonly ChatEmoteIdentity[];
@@ -129,6 +183,16 @@ export interface ChatCommands {
     target: WatchChatConnectInput,
     message: WatchChatMessage,
     action: "block" | "report",
+    signal: AbortSignal,
+  ): Promise<ChatCommandResult>;
+  role(
+    target: WatchChatConnectInput,
+    signal: AbortSignal,
+  ): Promise<ChatCommandRole>;
+  run(
+    target: WatchChatConnectInput,
+    action: ChatProviderAction,
+    scopes: readonly string[],
     signal: AbortSignal,
   ): Promise<ChatCommandResult>;
 }

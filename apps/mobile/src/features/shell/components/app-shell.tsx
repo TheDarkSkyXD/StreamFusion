@@ -990,8 +990,8 @@ function ShellScreen({
           { platform, id: channelId, login: channelName, name: channelName },
           signal,
         )
-        .then((allowed) => {
-          if (!active || signal.aborted || !allowed) return;
+        .then((role) => {
+          if (!active || signal.aborted || !role) return;
           setVerifiedWatchRole({ platform, channelId });
         });
     };

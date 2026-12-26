@@ -53,6 +53,8 @@ it("ignores a recent selection from an invalidated emote inventory", async () =>
       },
       send: async () => ({ kind: "sent", messageId: "sent" }),
       userAction: async () => ({ kind: "completed" }),
+      role: async () => "viewer" as const,
+      run: async () => ({ kind: "completed" as const }),
     },
     {
       read: async () => ({
@@ -303,6 +305,8 @@ describe("chat interaction lifecycle", () => {
           detail: signedIn ? "Ready" : "Sign in",
         }),
         userAction: async () => ({ kind: "completed" }),
+        role: async () => "viewer" as const,
+        run: async () => ({ kind: "completed" as const }),
         send: async (_target, _text, _reply, signal) => {
           sendingSignal = signal;
           return new Promise((done) => {
@@ -342,6 +346,8 @@ describe("chat interaction lifecycle", () => {
         subscribe: () => () => undefined,
         send,
         userAction: async () => ({ kind: "completed" }),
+        role: async () => "viewer" as const,
+        run: async () => ({ kind: "completed" as const }),
       },
       { read: async () => ({ emotes: [], failures: [] }) },
     );

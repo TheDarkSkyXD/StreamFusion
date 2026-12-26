@@ -54,7 +54,7 @@ describe("watch chat moderation role", () => {
         channel,
         signal: new AbortController().signal,
       }),
-    ).toBe(true);
+    ).toBe("moderator");
     expect(gateway.verify).toHaveBeenCalledWith(
       channel,
       moderator,
@@ -65,6 +65,10 @@ describe("watch chat moderation role", () => {
   it("shows the signed-in broadcaster after verification", async () => {
     const owner = { ...moderator, userId: channel.id, scopes: [] };
     const { access, gateway } = setup(owner);
+    vi.mocked(gateway.verify).mockResolvedValue({
+      kind: "success",
+      value: "broadcaster",
+    });
     expect(
       await readWatchModerationRole({
         access,
@@ -72,7 +76,7 @@ describe("watch chat moderation role", () => {
         channel,
         signal: new AbortController().signal,
       }),
-    ).toBe(true);
+    ).toBe("broadcaster");
     expect(access.read).toHaveBeenCalledWith("twitch", []);
   });
 
@@ -89,7 +93,7 @@ describe("watch chat moderation role", () => {
         channel,
         signal: new AbortController().signal,
       }),
-    ).toBe(false);
+    ).toBeNull();
     expect(guest.gateway.verify).not.toHaveBeenCalled();
 
     const user = setup();
@@ -105,7 +109,7 @@ describe("watch chat moderation role", () => {
         channel,
         signal: new AbortController().signal,
       }),
-    ).toBe(false);
+    ).toBeNull();
   });
 
   it("discards a role result if the account changes during verification", async () => {
@@ -121,6 +125,6 @@ describe("watch chat moderation role", () => {
         channel,
         signal: new AbortController().signal,
       }),
-    ).toBe(false);
+    ).toBeNull();
   });
 });

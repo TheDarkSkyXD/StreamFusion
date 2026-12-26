@@ -412,12 +412,18 @@ function renderPanel(
   };
 }
 
-function chatCommands(send: ChatCommands["send"]): ChatCommands {
+function chatCommands(
+  send: ChatCommands["send"],
+  extra: Partial<ChatCommands> = {},
+): ChatCommands {
   return {
     access: async () => ({ allowed: true, detail: "Ready to chat." }),
     subscribe: () => () => undefined,
     send,
     userAction: async () => ({ kind: "completed" }),
+    role: async () => "viewer" as const,
+    run: async () => ({ kind: "completed" as const }),
+    ...extra,
   };
 }
 
@@ -446,6 +452,51 @@ describe("chat mention completion", () => {
           '[data-testid="chat-mention-suggestions"]',
         ),
       ).toBeNull();
+    } finally {
+      await panel.unmount();
+    }
+  });
+  it("suggests slash commands for the account role and clears a completed command", async () => {
+    const run = vi.fn<ChatCommands["run"]>(async () => ({
+      kind: "completed",
+      detail: "Banned bob.",
+    }));
+    const panel = renderPanel(
+      chatCommands(async () => ({ kind: "sent", messageId: "sent" }), {
+        role: async () => "moderator",
+        run,
+      }),
+    );
+    try {
+      await panel.render(channelA);
+      await vi.waitFor(() =>
+        expect(
+          panel.container.querySelector('[data-testid="chat-draft"]'),
+        ).not.toBeNull(),
+      );
+      await panel.type("chat-draft", "/ba");
+      await vi.waitFor(() =>
+        expect(
+          panel.container.querySelector('[data-testid="chat-command-ban"]'),
+        ).not.toBeNull(),
+      );
+      await panel.press('[data-testid="chat-command-ban"]');
+      expect(panel.draft()).toBe("/ban ");
+      expect(
+        panel.container.querySelector(
+          '[data-testid="chat-command-suggestions"]',
+        ),
+      ).toBeNull();
+      await panel.type("chat-draft", "/ban bob rude");
+      await panel.press('[data-testid="chat-send"]');
+      expect(run).toHaveBeenCalledExactlyOnceWith(
+        channelA,
+        { kind: "ban", login: "bob", reason: "rude" },
+        ["moderator:manage:banned_users"],
+        expect.any(AbortSignal),
+      );
+      expect(panel.draft()).toBe("");
+      expect(panel.container.textContent).toContain("Banned bob.");
     } finally {
       await panel.unmount();
     }
