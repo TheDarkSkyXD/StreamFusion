@@ -213,6 +213,8 @@ export interface ChatInteractions {
   subscribe(listener: () => void): () => void;
   loadCosmetics?(userIds: readonly string[]): void;
   send(text: string, replyId?: string): Promise<ChatCommandResult>;
+  /** Sends the emote as chat text, never as a slash command. */
+  sendEmote(emote: ChatEmote): Promise<ChatCommandResult>;
   rememberEmote(emote: ChatEmote): void;
   userAction(
     message: WatchChatMessage,

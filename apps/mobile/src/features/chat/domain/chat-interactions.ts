@@ -264,6 +264,22 @@ export function createChatInteractions(
     void checkAccess();
     loadEmotes();
   };
+  const noTarget: ChatCommandResult = {
+    kind: "blocked",
+    detail: "No chat is attached.",
+  };
+  function refusal(message: string): ChatCommandResult | null {
+    if (!target || recorded || view.access !== "ready")
+      return { kind: "blocked", detail: view.detail };
+    if (view.sending)
+      return { kind: "blocked", detail: "A message is already being sent." };
+    if (!message || Array.from(message).length > 500)
+      return {
+        kind: "blocked",
+        detail: "Enter a message of at most 500 characters.",
+      };
+    return null;
+  }
   return {
     attach(next, isRecorded) {
       visibleUserIds = [];
@@ -308,17 +324,19 @@ export function createChatInteractions(
       void checkAccess();
       loadEmotes();
     },
+    async sendEmote(emote) {
+      const message = emote.insertion.trim();
+      const blocked = refusal(message);
+      if (blocked || !target) return blocked ?? noTarget;
+      const chatTarget = target;
+      return deliver((signal) =>
+        commands.send(chatTarget, message, null, signal),
+      );
+    },
     async send(text, replyId) {
       const message = text.trim();
-      if (!target || recorded || view.access !== "ready")
-        return { kind: "blocked", detail: view.detail };
-      if (view.sending)
-        return { kind: "blocked", detail: "A message is already being sent." };
-      if (!message || Array.from(message).length > 500)
-        return {
-          kind: "blocked",
-          detail: "Enter a message of at most 500 characters.",
-        };
+      const blocked = refusal(message);
+      if (blocked || !target) return blocked ?? noTarget;
       const chatTarget = target;
       const role = view.role ?? "viewer";
       const available = slashCommandsFor(chatTarget.platform, role);

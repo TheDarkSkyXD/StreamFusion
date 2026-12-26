@@ -85,4 +85,22 @@ describe("chat slash command session", () => {
       expect.any(AbortSignal),
     );
   });
+
+  it("sends a quick emote as chat text even when its name looks like a command", async () => {
+    const { commands, session } = await attachedSession("moderator");
+    await session.sendEmote({
+      id: "1",
+      name: "/clear",
+      insertion: "/clear",
+      imageUrl: "https://cdn.7tv.app/emote/1/1x.webp",
+      provider: "7tv",
+    });
+    expect(commands.run).not.toHaveBeenCalled();
+    expect(commands.send).toHaveBeenCalledWith(
+      twitch,
+      "/clear",
+      null,
+      expect.any(AbortSignal),
+    );
+  });
 });

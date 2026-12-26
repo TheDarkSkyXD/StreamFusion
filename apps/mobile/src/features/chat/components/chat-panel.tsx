@@ -261,7 +261,7 @@ function ChatPanelBody({
     if (!interactions || view.access !== "ready" || view.sending) return;
     const epoch = composerEpoch.current;
     setSendNotice(null);
-    const result = await interactions.send(emote.insertion);
+    const result = await interactions.sendEmote(emote);
     if (epoch !== composerEpoch.current) return;
     if (result.kind === "sent") interactions.rememberEmote(emote);
     if (result.kind === "uncertain")
