@@ -1,12 +1,12 @@
 {
   "name": "StreamFusion Development",
   "slug": "streamfusion-development",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "scheme": "streamfusion-development",
   "platforms": ["android"],
   "android": {
     "package": "com.thedarkskyxd.streamfusion.dev",
-    "versionCode": 20,
+    "versionCode": 21,
     "allowBackup": false,
     "minSdkVersion": 30
   }
