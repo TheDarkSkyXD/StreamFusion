@@ -219,6 +219,46 @@ class TwitchBackupOrchestratorTest {
     } finally { orchestrator.dispose() }
   }
 
+  @Test fun aBackupContinuesAtTheSameMomentOfTheStream() {
+    val transport = FakeTransport(backupMaster, timedWindow(101, "backup"))
+    val orchestrator = TwitchBackupOrchestrator(source, null, transport, InlineExecutor())
+    try {
+      orchestrator.process(source, master)
+      val before = orchestrator.process(media, timedWindow(100, "live")).playlist
+      val answer = orchestrator.process(media, timedWindow(101, "live", adFrom = 104)).playlist
+      val parsed = parseMedia(answer)
+      assertEquals(101L, parsed.mediaSequence)
+      assertEquals("https://backup.example/live/backup104.ts", parsed.segments.last().url)
+      assertMedia3Follows(before, answer)
+    } finally { orchestrator.dispose() }
+  }
+
+  @Test fun theOriginalResumesAtTheSameMomentOfTheStream() {
+    var time = 1_000L
+    val transport = FakeTransport(backupMaster, timedWindow(101, "backup", size = 8))
+    val orchestrator = TwitchBackupOrchestrator(source, null, transport, InlineExecutor(), { time })
+    try {
+      orchestrator.process(source, master)
+      orchestrator.process(media, timedWindow(100, "live"))
+      orchestrator.process(media, timedWindow(101, "live", adFrom = 104))
+      time += 1_000
+      orchestrator.process(media, timedWindow(105, "live"))
+      time += 20_000
+      val resumed = parseMedia(orchestrator.process(media, timedWindow(106, "live")).playlist)
+      assertEquals(106L, resumed.mediaSequence)
+      assertEquals("live106.ts", resumed.segments.first().url)
+    } finally { orchestrator.dispose() }
+  }
+
+  private fun timedWindow(start: Long, name: String, adFrom: Long = Long.MAX_VALUE, size: Int = 4) = buildString {
+    append("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:$start\n")
+    for (sequence in start until start + size) {
+      append("#EXT-X-PROGRAM-DATE-TIME:${java.time.Instant.ofEpochSecond(1_700_000_000 + sequence * 2)}\n")
+      if (sequence >= adFrom) append("#EXTINF:2.000,Amazon|ad\nad$sequence.ts\n")
+      else append("#EXTINF:2.000,live\n$name$sequence.ts\n")
+    }
+  }.trimEnd()
+
   @Test fun theFailClosedHoldStartsAfterItsWindow() {
     val held = parseMedia(PlaybackPlaylistFilter.rewrite(twitchWindow(101, adFrom = 104), "strip").playlist)
     assertTrue(held.segments.isEmpty())

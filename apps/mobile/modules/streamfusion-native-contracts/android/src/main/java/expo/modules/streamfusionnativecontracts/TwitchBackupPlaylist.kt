@@ -130,6 +130,32 @@ internal object TwitchBackupPlaylist {
     return activeSequence < candidateSequence + candidateCount && candidateSequence < activeSequence + activeCount
   }
 
+  /**
+   * How far [playlist] must be renumbered so that a segment shared with [reference] keeps the
+   * number [reference] gave it. Twitch stamps every player type with the same program times.
+   */
+  fun timeAlignment(reference: String, playlist: String): Long? {
+    val numbered = programTimes(reference)
+    return programTimes(playlist).entries.firstNotNullOfOrNull { (time, number) ->
+      numbered[time]?.minus(number)
+    }
+  }
+
+  private fun programTimes(playlist: String): Map<String, Long> {
+    var next = sequence(playlist) ?: return emptyMap()
+    var time: String? = null
+    val numbered = mutableMapOf<String, Long>()
+    for (line in playlist.lineSequence().map(String::trim)) {
+      if (line.startsWith("#EXT-X-PROGRAM-DATE-TIME:")) time = line.substringAfter(':')
+      else if (line.startsWith("#EXTINF:")) {
+        time?.let { numbered[it] = next }
+        time = null
+        next++
+      }
+    }
+    return numbered
+  }
+
   fun sequence(playlist: String): Long? = playlist.lineSequence()
     .firstOrNull { it.startsWith("#EXT-X-MEDIA-SEQUENCE:") }
     ?.substringAfter(':')?.trim()?.toLongOrNull()

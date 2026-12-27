@@ -65,6 +65,7 @@ internal class TwitchBackupOrchestrator(
     var inputEnd: Long? = null
     var inputAdvance = 0L
     var outputSource = OutputSource.ORIGINAL
+    var lastOutput: String? = null
     var originalSequenceOffset = 0L
     var originalDiscontinuityOffset = 0L
   }
@@ -147,7 +148,8 @@ internal class TwitchBackupOrchestrator(
         }
         state.served = null
         state.candidate = null
-        state.originalSequenceOffset = (state.outputEnd ?: 0) - (TwitchBackupPlaylist.sequence(playlist) ?: 0)
+        state.originalSequenceOffset = state.lastOutput?.let { TwitchBackupPlaylist.timeAlignment(it, playlist) }
+          ?: ((state.outputEnd ?: 0) - (TwitchBackupPlaylist.sequence(playlist) ?: 0))
         state.originalDiscontinuityOffset = state.outputDiscontinuity + 1 - TwitchBackupPlaylist.discontinuitySequence(playlist)
         state.outputSource = OutputSource.ORIGINAL
       } else if (channel != null && !state.preloaded) {
@@ -179,11 +181,13 @@ internal class TwitchBackupOrchestrator(
     if (candidate != null) {
       val start = state.outputEnd ?: state.lastCleanEnd ?: TwitchBackupPlaylist.sequence(playlist)
       val candidateSequence = TwitchBackupPlaylist.sequence(candidate.playlist)
-      if (start != null && candidateSequence != null) {
+      val offset = state.lastOutput?.let { TwitchBackupPlaylist.timeAlignment(it, candidate.playlist) }
+        ?: candidateSequence?.let { sequence -> start?.minus(sequence) }
+      if (offset != null) {
         val discontinuityOffset = state.outputDiscontinuity + 1 -
           TwitchBackupPlaylist.discontinuitySequence(candidate.playlist)
         state.served = candidate.copy(
-          sequenceOffset = start - candidateSequence,
+          sequenceOffset = offset,
           discontinuityOffset = discontinuityOffset,
         )
         state.outputSource = OutputSource.BACKUP
@@ -250,6 +254,7 @@ internal class TwitchBackupOrchestrator(
     state.outputStart = TwitchBackupPlaylist.sequence(output)
     state.outputEnd = TwitchBackupPlaylist.endSequence(output)
     state.outputDiscontinuity = TwitchBackupPlaylist.endDiscontinuitySequence(output)
+    if (output.contains("#EXTINF:")) state.lastOutput = output
     return output
   }
 
