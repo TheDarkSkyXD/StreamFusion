@@ -1,6 +1,7 @@
 package expo.modules.streamfusionnativecontracts
 
 import java.util.Locale
+import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -35,6 +36,9 @@ internal class TwitchBackupOrchestrator(
   private val now: () -> Long = System::currentTimeMillis,
   private val quarantine: TwitchAdMediaQuarantine = TwitchAdMediaQuarantine(),
   private val protected: Boolean = false,
+  private val fetches: ExecutorService = Executors.newCachedThreadPool { task ->
+    Thread(task, "twitch-backup-search").apply { isDaemon = true }
+  },
 ) {
   private enum class OutputSource { ORIGINAL, BACKUP }
 
@@ -47,12 +51,13 @@ internal class TwitchBackupOrchestrator(
     val discontinuityOffset: Long = 0,
   )
 
+  private data class Continuation(val sequenceOffset: Long, val discontinuityOffset: Long)
+
   private class RenditionState {
     var candidate: Backup? = null
     var served: Backup? = null
     var searching = false
     var search: Future<*>? = null
-    var refreshing = false
     var misses = 0
     var nextRetryAt = 0L
     var cleanPolls = 0
@@ -66,6 +71,7 @@ internal class TwitchBackupOrchestrator(
     var unsafeEnd: Long? = null
     var outputSource = OutputSource.ORIGINAL
     var lastOutput: String? = null
+    var liveShift: Long? = null
     var originalSequenceOffset = 0L
     var originalDiscontinuityOffset = 0L
   }
@@ -76,12 +82,44 @@ internal class TwitchBackupOrchestrator(
   private val originalUsher = sourceUri.takeIf { TwitchBackupPlaylist.channelFromUsher(it) != null }
   private val renditions = mutableMapOf<String, TwitchRendition>()
   private val states = mutableMapOf<String, RenditionState>()
-  private val masters = mutableMapOf<String, Pair<Long, List<TwitchRendition>>>()
+  private val masters = mutableMapOf<String, Pair<Long, Future<List<TwitchRendition>>>>()
   @Volatile private var disposed = false
+
+  init {
+    channel?.let { login -> playerTypes.forEach { masterOf(login, it) } }
+  }
 
   fun process(uri: String, playlist: String): PlaybackPlaylistFilter.Result {
     awaitBackupFor(uri, playlist)
+    refreshServedBackup(uri)
     return filter(uri, playlist)
+  }
+
+  /**
+   * Fetches the served backup while Media3 waits for this playlist, so every answer carries the
+   * backup's live edge. A backup answered from an older fetch stops growing, and the player
+   * catches up with it and stalls.
+   */
+  private fun refreshServedBackup(uri: String) {
+    val (state, served) = synchronized(this) {
+      if (disposed) return
+      val state = states[scopeOf(renditions[uri], uri)] ?: return
+      val served = state.served?.takeIf { now() - it.fetchedAt >= 1_000 } ?: return
+      state to served
+    }
+    val refreshed = runCatching { transport.text(served.rendition.url) }.getOrNull()
+      ?.takeIf { !PlaybackPlaylistFilter.hasAds(it) && TwitchBackupPlaylist.hasPlayableSegment(it) }
+      ?.let { TwitchBackupPlaylist.absoluteMedia(it, served.rendition.url) }
+      ?.takeIf { compatibleProtection(it) && TwitchBackupPlaylist.aligned(served.playlist, it) }
+    synchronized(this) {
+      if (disposed || state.served !== served) return
+      if (refreshed == null || containsBlockedMedia(refreshed, served.rendition.url)) {
+        state.served = null
+        state.nextRetryAt = 0
+      } else {
+        state.served = served.copy(playlist = refreshed, fetchedAt = now())
+      }
+    }
   }
 
   /**
@@ -137,19 +175,16 @@ internal class TwitchBackupOrchestrator(
       if (state.outputSource == OutputSource.BACKUP) {
         if (!cleanStable) {
           val backup = playableBackup(state, moment)
-          if (backup != null) {
-            scheduleRefresh(state)
-            return backed(state, backup, false, "Waiting for stable clean Twitch media.")
-          }
-          scheduleRefresh(state)
+          if (backup != null) return backed(state, backup, false, "Waiting for stable clean Twitch media.")
           return held(state, playlist, false, "Waiting for a fresh backup before original recovery.")
         }
+        val sameRendition = sameRendition(state.served?.rendition, target)
         state.served = null
         state.candidate = null
-        resumeOriginal(state, playlist)
+        resumeOriginal(state, playlist, sameRendition)
       } else if (state.holding) {
         media = state.unsafeEnd?.let { TwitchBackupPlaylist.dropBefore(playlist, it) } ?: playlist
-        if (state.lastOutput != null && startsPastThePlayer(state, media)) resumeOriginal(state, media)
+        if (state.lastOutput != null && startsPastThePlayer(state, media)) resumeOriginal(state, media, true)
       } else if (channel != null && !state.preloaded) {
         state.preloaded = true
         scheduleSearch(state, target)
@@ -178,13 +213,16 @@ internal class TwitchBackupOrchestrator(
     state.unsafeEnd = TwitchBackupPlaylist.endSequence(playlist) ?: state.unsafeEnd
     val candidate = freshCandidate(state, moment)
     if (candidate != null) {
-      val offset = continuation(state, candidate.playlist, state.lastCleanEnd ?: TwitchBackupPlaylist.sequence(playlist))
-      if (offset != null) {
-        val discontinuityOffset = state.outputDiscontinuity + 1 -
-          TwitchBackupPlaylist.discontinuitySequence(candidate.playlist)
+      val continued = continuation(
+        state,
+        candidate.playlist,
+        state.lastCleanEnd ?: TwitchBackupPlaylist.sequence(playlist),
+        sameRendition(candidate.rendition, target),
+      )
+      if (continued != null) {
         state.served = candidate.copy(
-          sequenceOffset = offset,
-          discontinuityOffset = discontinuityOffset,
+          sequenceOffset = continued.sequenceOffset,
+          discontinuityOffset = continued.discontinuityOffset,
         )
         state.outputSource = OutputSource.BACKUP
       }
@@ -192,7 +230,6 @@ internal class TwitchBackupOrchestrator(
     }
     val backup = playableBackup(state, moment)
     if (backup != null) {
-      scheduleRefresh(state)
       return backed(state, backup, true, "Ads detected; using verified clean Twitch backup (${backup.playerType}).")
     }
     state.served = null
@@ -206,14 +243,17 @@ internal class TwitchBackupOrchestrator(
     disposed = true
     states.clear()
     renditions.clear()
-    masters.clear()
+    synchronized(masters) { masters.clear() }
     executor.shutdownNow()
+    fetches.shutdownNow()
     transport.cancel()
   }
 
-  private fun resumeOriginal(state: RenditionState, playlist: String) {
-    state.originalSequenceOffset = continuation(state, playlist, null) ?: 0
-    state.originalDiscontinuityOffset = state.outputDiscontinuity + 1 - TwitchBackupPlaylist.discontinuitySequence(playlist)
+  private fun resumeOriginal(state: RenditionState, playlist: String, sameRendition: Boolean) {
+    val continued = continuation(state, playlist, null, sameRendition)
+    state.originalSequenceOffset = continued?.sequenceOffset ?: 0
+    state.originalDiscontinuityOffset = continued?.discontinuityOffset
+      ?: (state.outputDiscontinuity + 1 - TwitchBackupPlaylist.discontinuitySequence(playlist))
     state.outputSource = OutputSource.ORIGINAL
   }
 
@@ -223,16 +263,28 @@ internal class TwitchBackupOrchestrator(
   }
 
   /**
-   * The sequence offset that makes [playlist] continue at the segment the player loads next.
-   * While its window still holds that moment of the stream, the segments keep the numbers of the
-   * same moments; when a hold outlasted the window, its first segment takes the next number.
+   * How [playlist] continues at the segment the player loads next. While its window still holds
+   * that moment of the stream, its segments keep the numbers of the same moments. Twitch serves
+   * the same bytes for a live segment on every playerType, so a playlist of the same rendition then
+   * carries on the player's timeline; Twitch's clocks for it differ by up to a second, which would
+   * make Media3 drop frames after a discontinuity. When a hold outlasted the window, its first
+   * segment takes the next number after a discontinuity.
    */
-  private fun continuation(state: RenditionState, playlist: String, start: Long?): Long? {
+  private fun continuation(state: RenditionState, playlist: String, start: Long?, sameRendition: Boolean): Continuation? {
     val sequence = TwitchBackupPlaylist.sequence(playlist) ?: return null
     val next = state.outputEnd ?: start ?: return null
-    val aligned = state.lastOutput?.let { TwitchBackupPlaylist.timeAlignment(it, playlist) }
-    return minOf(aligned ?: Long.MAX_VALUE, next - sequence)
+    val aligned = state.liveShift
+      ?.let { shift -> TwitchBackupPlaylist.liveSequence(playlist)?.plus(shift)?.minus(sequence) }
+      ?.takeIf { it <= next - sequence }
+    val discontinuities = if (aligned != null && sameRendition) 0 else 1
+    return Continuation(
+      aligned ?: (next - sequence),
+      state.outputDiscontinuity + discontinuities - TwitchBackupPlaylist.discontinuitySequence(playlist),
+    )
   }
+
+  private fun sameRendition(a: TwitchRendition?, b: TwitchRendition?): Boolean = a != null && b != null &&
+    a.resolution == b.resolution && a.frameRate == b.frameRate && a.codecs == b.codecs
 
   private fun scopeOf(target: TwitchRendition?, uri: String): String =
     target?.let { "${it.resolution}:${it.frameRate}:${it.codecs}" } ?: uri
@@ -274,6 +326,7 @@ internal class TwitchBackupOrchestrator(
     state.outputEnd = TwitchBackupPlaylist.endSequence(output)
     state.outputDiscontinuity = TwitchBackupPlaylist.endDiscontinuitySequence(output)
     if (output.contains("#EXTINF:")) {
+      state.liveShift = TwitchBackupPlaylist.liveSequence(playlist)?.let { live -> start?.minus(live) }
       state.lastOutput = output
       state.holding = false
       state.unsafeEnd = null
@@ -323,19 +376,22 @@ internal class TwitchBackupOrchestrator(
     }
   }
 
+  /**
+   * Asks every playerType at once and takes the first clean one in [playerTypes] order, so a
+   * search costs one round of requests instead of one per playerType that has ads.
+   */
   private fun findBackup(target: TwitchRendition?): Backup? {
     val login = channel ?: return null
+    val searches = playerTypes.map { playerType -> fetches.submit(Callable { exactBackup(login, playerType, target) }) }
     val deferred = mutableListOf<Pair<String, TwitchRendition>>()
-    for (playerType in playerTypes) {
-      if (Thread.currentThread().isInterrupted) return null
-      val candidates = loadMaster(login, playerType)
-      val ranked = TwitchBackupPlaylist.ranked(candidates, target)
-      val exact = ranked.filter { target == null || it.resolution == target.resolution }
-      for (rendition in exact) {
-        val prepared = inspect(playerType, rendition)
-        if (prepared != null) return prepared
+    try {
+      for (search in searches) {
+        val (found, others) = search.get()
+        if (found != null) return found
+        deferred += others
       }
-      deferred.addAll(ranked.filterNot { it in exact }.map { playerType to it })
+    } finally {
+      searches.forEach { it.cancel(true) }
     }
     for ((playerType, rendition) in deferred) {
       val prepared = inspect(playerType, rendition)
@@ -344,17 +400,41 @@ internal class TwitchBackupOrchestrator(
     return null
   }
 
-  private fun loadMaster(login: String, playerType: String): List<TwitchRendition> {
-    synchronized(this) {
-      val cached = masters[playerType]
-      if (cached != null && now() - cached.first < 15_000) return cached.second
-    }
+  private fun exactBackup(
+    login: String,
+    playerType: String,
+    target: TwitchRendition?,
+  ): Pair<Backup?, List<Pair<String, TwitchRendition>>> {
+    val ranked = TwitchBackupPlaylist.ranked(loadMaster(login, playerType), target)
+    val exact = ranked.filter { target == null || it.resolution == target.resolution }
+    val found = exact.firstNotNullOfOrNull { inspect(playerType, it) }
+    return found to ranked.filterNot { it in exact }.map { playerType to it }
+  }
+
+  private fun loadMaster(login: String, playerType: String): List<TwitchRendition> =
+    runCatching { masterOf(login, playerType).get() }.getOrDefault(emptyList())
+
+  /**
+   * One fetch of [playerType]'s renditions, shared by every search for 15 seconds. The first starts
+   * with the player, so the search for a preroll finds them ready. A fetch that found nothing is
+   * tried again.
+   */
+  private fun masterOf(login: String, playerType: String): Future<List<TwitchRendition>> = synchronized(masters) {
+    masters[playerType]
+      ?.takeIf { (fetchedAt, fetch) -> now() - fetchedAt < 15_000 && !(fetch.isDone && loaded(fetch).isEmpty()) }
+      ?.second
+      ?: fetches.submit(Callable { fetchMaster(login, playerType) }).also { masters[playerType] = now() to it }
+  }
+
+  private fun loaded(fetch: Future<List<TwitchRendition>>): List<TwitchRendition> =
+    runCatching { fetch.get() }.getOrDefault(emptyList())
+
+  private fun fetchMaster(login: String, playerType: String): List<TwitchRendition> {
+    if (disposed) return emptyList()
     val token = transport.token(login, playerType) ?: return emptyList()
     val masterUrl = usherUrl(login, token) ?: return emptyList()
     val master = transport.text(masterUrl) ?: return emptyList()
-    val parsed = TwitchBackupPlaylist.renditions(master, masterUrl)
-    synchronized(this) { if (!disposed) masters[playerType] = now() to parsed }
-    return parsed
+    return TwitchBackupPlaylist.renditions(master, masterUrl)
   }
 
   private fun inspect(playerType: String, rendition: TwitchRendition): Backup? {
@@ -366,38 +446,6 @@ internal class TwitchBackupOrchestrator(
     if (TwitchBackupPlaylist.sequence(absolute) == null) return null
     if (containsBlockedMedia(absolute, rendition.url)) return null
     return Backup(playerType, rendition, absolute, now())
-  }
-
-  private fun scheduleRefresh(state: RenditionState) {
-    val served = state.served ?: return
-    if (state.refreshing || disposed || now() - served.fetchedAt < 2_000) return
-    state.refreshing = true
-    try {
-      executor.execute {
-        if (disposed) return@execute
-        val refreshed = runCatching {
-          transport.text(served.rendition.url)
-            ?.takeIf { !PlaybackPlaylistFilter.hasAds(it) && TwitchBackupPlaylist.hasPlayableSegment(it) }
-            ?.let { TwitchBackupPlaylist.absoluteMedia(it, served.rendition.url) }
-        }.getOrNull()
-        synchronized(this) {
-          if (disposed) return@synchronized
-          state.refreshing = false
-          if (state.served !== served) return@synchronized
-          if (refreshed == null || !compatibleProtection(refreshed) || containsBlockedMedia(refreshed, served.rendition.url)) {
-            state.served = null
-            state.nextRetryAt = 0
-          } else if (TwitchBackupPlaylist.aligned(served.playlist, refreshed)) {
-            state.served = served.copy(playlist = refreshed, fetchedAt = now())
-          } else {
-            state.served = null
-            state.nextRetryAt = 0
-          }
-        }
-      }
-    } catch (_: RejectedExecutionException) {
-      state.refreshing = false
-    }
   }
 
   private fun usherUrl(login: String, token: Pair<String, String>): String? {

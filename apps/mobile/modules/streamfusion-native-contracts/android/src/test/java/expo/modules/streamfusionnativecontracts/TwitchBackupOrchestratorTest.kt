@@ -261,7 +261,7 @@ class TwitchBackupOrchestratorTest {
     } finally { orchestrator.dispose() }
   }
 
-  @Test fun theOriginalResumesAtTheSameMomentAfterTwitchRetimesIt() {
+  @Test fun theOriginalResumesSeamlesslyAfterTwitchRetimesIt() {
     var time = 1_000L
     val transport = FakeTransport(backupMaster, timedWindow(101, "backup", size = 12))
     val orchestrator = TwitchBackupOrchestrator(source, null, transport, InlineExecutor(), { time })
@@ -278,32 +278,87 @@ class TwitchBackupOrchestratorTest {
       assertEquals(
         (100L..107L).map { "live$it.ts" } +
           (108L..112L).map { "https://backup.example/live/backup$it.ts" } +
-          (8L..13L).map { "original$it.ts" },
+          (9L..13L).map { "original$it.ts" },
         played(outputs),
       )
+      assertEquals(listOf(0), outputs.map { parseMedia(it).discontinuitySequence }.distinct())
+      outputs.forEach { assertFalse(it, it.contains("#EXT-X-DISCONTINUITY\n")) }
+    } finally { orchestrator.dispose() }
+  }
+
+  @Test fun aBackupOfAnotherRenditionStartsANewTimeline() {
+    val otherMaster = backupMaster.replace("RESOLUTION=1280x720,FRAME-RATE=60.0", "RESOLUTION=1920x1080,FRAME-RATE=60.0")
+    val orchestrator = TwitchBackupOrchestrator(source, null, FakeTransport(otherMaster, timedWindow(101, "backup")), InlineExecutor())
+    try {
+      orchestrator.process(source, master)
+      val before = orchestrator.process(media, timedWindow(100, "live")).playlist
+      val answer = orchestrator.process(media, timedWindow(101, "live", adFrom = 104)).playlist
+      assertTrue(answer, answer.contains("backup104.ts"))
+      assertTrue(parseMedia(answer).discontinuitySequence > parseMedia(before).discontinuitySequence)
     } finally { orchestrator.dispose() }
   }
 
   /**
-   * A playlist Twitch numbers from zero after an ad. Its segment [start] holds the moment
-   * everyone else numbers [start] + 104, cut 1.235 seconds later.
+   * A playlist Twitch numbers from zero after an ad. Its segment [start] is the stream segment
+   * everyone else numbers [start] + 104, and its clock reads 1.235 seconds early, closer to the
+   * segment before.
    */
   private fun retimedWindow(start: Long, name: String) = buildString {
     append("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:$start\n")
+    append("#EXT-X-TWITCH-LIVE-SEQUENCE:${start + 104}\n")
     for (sequence in start until start + 8) {
-      val moment = java.time.Instant.ofEpochSecond(1_700_000_000 + (sequence + 104) * 2).plusMillis(1_235)
+      val moment = java.time.Instant.ofEpochSecond(1_700_000_000 + (sequence + 104) * 2).minusMillis(1_235)
       append("#EXT-X-PROGRAM-DATE-TIME:$moment\n#EXTINF:2.000,live\n$name$sequence.ts\n")
     }
   }.trimEnd()
 
   private fun timedWindow(start: Long, name: String, adFrom: Long = Long.MAX_VALUE, size: Int = 4) = buildString {
-    append("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:$start\n")
+    append("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:$start\n#EXT-X-TWITCH-LIVE-SEQUENCE:$start\n")
     for (sequence in start until start + size) {
       append("#EXT-X-PROGRAM-DATE-TIME:${java.time.Instant.ofEpochSecond(1_700_000_000 + sequence * 2)}\n")
       if (sequence >= adFrom) append("#EXTINF:2.000,Amazon|ad\nad$sequence.ts\n")
       else append("#EXTINF:2.000,live\n$name$sequence.ts\n")
     }
   }.trimEnd()
+
+  @Test fun aServedBackupFollowsItsLiveEdgeWhileASearchIsQueued() {
+    var time = 1_000L
+    val transport = FakeTransport(backupMaster, timedWindow(100, "backup", size = 8))
+    val executor = QueuedExecutor()
+    val orchestrator = TwitchBackupOrchestrator(source, null, transport, executor, { time })
+    try {
+      orchestrator.process(source, master)
+      val outputs = mutableListOf(orchestrator.process(media, timedWindow(100, "live")).playlist)
+      executor.queued.removeAt(0).run()
+      outputs += orchestrator.process(media, timedWindow(101, "live", adFrom = 104)).playlist
+      transport.backupPlaylist = timedWindow(104, "backup", size = 8)
+      time += 4_000
+      outputs += orchestrator.process(media, timedWindow(103, "live", adFrom = 104)).playlist
+      assertEquals(
+        (100L..103L).map { "live$it.ts" } + (104L..111L).map { "https://backup.example/live/backup$it.ts" },
+        played(outputs),
+      )
+    } finally { orchestrator.dispose() }
+  }
+
+  @Test fun aSearchAsksEveryPlayerTypeAtOnce() {
+    val asked = java.util.concurrent.CountDownLatch(5)
+    val transport = object : TwitchBackupTransport {
+      override fun token(channel: String, playerType: String): Pair<String, String>? {
+        asked.countDown()
+        return if (asked.await(2, TimeUnit.SECONDS) && playerType == "thunderdome") "signature" to "{}" else null
+      }
+      override fun text(url: String): String? =
+        if (url.contains("usher.ttvnw.net")) backupMaster else twitchWindow(200).replace("live", "backup")
+      override fun cancel() {}
+    }
+    val orchestrator = TwitchBackupOrchestrator(source, null, transport, Executors.newSingleThreadExecutor())
+    try {
+      orchestrator.process(source, master)
+      val answer = orchestrator.process(media, twitchWindow(100, adFrom = 100))
+      assertTrue(answer.playlist, answer.playlist.contains("backup200.ts"))
+    } finally { orchestrator.dispose() }
+  }
 
   @Test fun theFailClosedHoldStartsAfterItsWindow() {
     val held = parseMedia(PlaybackPlaylistFilter.rewrite(twitchWindow(101, adFrom = 104), "strip").playlist)
@@ -562,14 +617,28 @@ class TwitchBackupOrchestratorTest {
   @Test fun disposalCancelsQueuedSearch() {
     val transport = FakeTransport(backupMaster, clean)
     val executor = QueuedExecutor()
-    val orchestrator = TwitchBackupOrchestrator(source, null, transport, executor)
+    val orchestrator = TwitchBackupOrchestrator(source, null, transport, executor, fetches = InlineExecutor())
     orchestrator.process(source, master)
     orchestrator.process(media, clean)
     val pending = executor.queued.single()
+    val tokensBefore = transport.tokenCalls
     orchestrator.dispose()
     pending.run()
     assertTrue(transport.cancelled)
-    assertEquals(0, transport.tokenCalls)
+    assertEquals(tokensBefore, transport.tokenCalls)
+  }
+
+  @Test fun aPrerollSearchUsesTheMastersFetchedWhenThePlayerStarted() {
+    val transport = FakeTransport(backupMaster, twitchWindow(200).replace("live", "backup"))
+    val orchestrator = TwitchBackupOrchestrator(source, null, transport, InlineExecutor(), fetches = InlineExecutor())
+    try {
+      val started = transport.tokenCalls
+      orchestrator.process(source, master)
+      val answer = orchestrator.process(media, twitchWindow(100, adFrom = 100)).playlist
+      assertTrue(answer, answer.contains("backup200.ts"))
+      assertEquals(5, started)
+      assertEquals(started, transport.tokenCalls)
+    } finally { orchestrator.dispose() }
   }
 
   private class FakeTransport(

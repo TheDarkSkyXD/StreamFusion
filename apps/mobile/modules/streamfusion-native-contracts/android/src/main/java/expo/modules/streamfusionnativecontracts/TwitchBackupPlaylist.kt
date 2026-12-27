@@ -1,9 +1,7 @@
 package expo.modules.streamfusionnativecontracts
 
 import java.net.URI
-import java.time.Instant
 import java.util.Locale
-import kotlin.math.abs
 
 internal data class TwitchRendition(
   val url: String,
@@ -133,38 +131,13 @@ internal object TwitchBackupPlaylist {
   }
 
   /**
-   * How far [playlist] must be renumbered so that its segments keep the numbers [reference] gave
-   * the same moments of the stream. After an ad Twitch numbers a viewer's playlist from zero and
-   * cuts its segments at other times, so a moment matches the reference segment that starts
-   * within half a segment of it.
+   * Twitch's own number for the first segment of a clean playlist. Every playerType gives a moment
+   * of the stream the same number here, even when Twitch renumbers a viewer's playlist after an ad
+   * and moves its clock.
    */
-  fun timeAlignment(reference: String, playlist: String): Long? {
-    val numbered = moments(reference)
-    return moments(playlist).firstNotNullOfOrNull { moment ->
-      numbered.minByOrNull { abs(it.startMs - moment.startMs) }
-        ?.takeIf { abs(it.startMs - moment.startMs) * 2 < it.durationMs }
-        ?.let { it.sequence - moment.sequence }
-    }
-  }
-
-  private data class Moment(val sequence: Long, val startMs: Long, val durationMs: Long)
-
-  private fun moments(playlist: String): List<Moment> {
-    var next = sequence(playlist) ?: return emptyList()
-    var startMs: Long? = null
-    val moments = mutableListOf<Moment>()
-    for (line in playlist.lineSequence().map(String::trim)) {
-      if (line.startsWith("#EXT-X-PROGRAM-DATE-TIME:")) {
-        startMs = runCatching { Instant.parse(line.substringAfter(':')).toEpochMilli() }.getOrNull()
-      } else if (line.startsWith("#EXTINF:")) {
-        val durationMs = line.substringAfter(':').substringBefore(',').toDoubleOrNull()?.times(1_000)?.toLong()
-        if (startMs != null && durationMs != null) moments += Moment(next, startMs, durationMs)
-        startMs = null
-        next++
-      }
-    }
-    return moments
-  }
+  fun liveSequence(playlist: String): Long? = playlist.lineSequence()
+    .firstOrNull { it.startsWith("#EXT-X-TWITCH-LIVE-SEQUENCE:") }
+    ?.substringAfter(':')?.trim()?.toLongOrNull()
 
   fun sequence(playlist: String): Long? = playlist.lineSequence()
     .firstOrNull { it.startsWith("#EXT-X-MEDIA-SEQUENCE:") }
