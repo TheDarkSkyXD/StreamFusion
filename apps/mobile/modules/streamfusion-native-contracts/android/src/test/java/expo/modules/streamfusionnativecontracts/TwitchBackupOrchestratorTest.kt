@@ -5,6 +5,7 @@ import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser
 import java.io.ByteArrayInputStream
 import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -187,9 +188,34 @@ class TwitchBackupOrchestratorTest {
       transport.backupPlaylist = twitchWindow(200).replace("live", "backup")
       time += 10_000
       outputs += orchestrator.process(media, twitchWindow(102, adFrom = 104)).playlist
-      outputs += orchestrator.process(media, twitchWindow(103, adFrom = 104)).playlist
       assertTrue(outputs.last().contains("backup"))
       outputs.zipWithNext().forEach { (previous, next) -> assertMedia3Follows(previous, next) }
+    } finally { orchestrator.dispose() }
+  }
+
+  @Test fun aPrerollIsAnsweredWithTheBackupFoundForIt() {
+    val transport = FakeTransport(backupMaster, twitchWindow(200).replace("live", "backup"))
+    val orchestrator = TwitchBackupOrchestrator(source, null, transport, Executors.newSingleThreadExecutor())
+    try {
+      orchestrator.process(source, master)
+      val answer = orchestrator.process(media, twitchWindow(100, adFrom = 100))
+      assertTrue(answer.playlist, answer.playlist.contains("backup200.ts"))
+    } finally { orchestrator.dispose() }
+  }
+
+  @Test fun anAdAfterThePreloadedBackupWentStaleIsAnsweredWithAFreshOne() {
+    var time = 1_000L
+    val transport = FakeTransport(backupMaster, twitchWindow(200).replace("live", "backup"))
+    val executor = Executors.newSingleThreadExecutor()
+    val orchestrator = TwitchBackupOrchestrator(source, null, transport, executor, { time })
+    try {
+      orchestrator.process(source, master)
+      val before = orchestrator.process(media, twitchWindow(100)).playlist
+      executor.submit {}.get()
+      time += 60_000
+      val answer = orchestrator.process(media, twitchWindow(101, adFrom = 104)).playlist
+      assertTrue(answer, answer.contains("backup200.ts"))
+      assertMedia3Follows(before, answer)
     } finally { orchestrator.dispose() }
   }
 

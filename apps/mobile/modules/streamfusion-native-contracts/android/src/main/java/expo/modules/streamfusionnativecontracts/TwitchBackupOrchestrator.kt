@@ -3,9 +3,13 @@ package expo.modules.streamfusionnativecontracts
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 import kotlin.math.min
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+private const val BACKUP_WAIT_MS = 2_500L
 
 internal class TwitchAdMediaQuarantine {
   private val blocked = mutableMapOf<String, MutableSet<String>>()
@@ -47,6 +51,7 @@ internal class TwitchBackupOrchestrator(
     var candidate: Backup? = null
     var served: Backup? = null
     var searching = false
+    var search: Future<*>? = null
     var refreshing = false
     var misses = 0
     var nextRetryAt = 0L
@@ -73,8 +78,43 @@ internal class TwitchBackupOrchestrator(
   private val masters = mutableMapOf<String, Pair<Long, List<TwitchRendition>>>()
   @Volatile private var disposed = false
 
-  @Synchronized
   fun process(uri: String, playlist: String): PlaybackPlaylistFilter.Result {
+    awaitBackupFor(uri, playlist)
+    return filter(uri, playlist)
+  }
+
+  /**
+   * An ad playlist without a ready backup would be answered with held media, and Media3 asks
+   * again only a target duration later, so the picture freezes. Waiting briefly for the search
+   * lets this same response carry the backup.
+   */
+  private fun awaitBackupFor(uri: String, playlist: String) {
+    val search = startSearchFor(uri, playlist) ?: return
+    try {
+      search.get(BACKUP_WAIT_MS, TimeUnit.MILLISECONDS)
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+    } catch (_: Exception) {
+      return
+    }
+  }
+
+  @Synchronized
+  private fun startSearchFor(uri: String, playlist: String): Future<*>? {
+    if (disposed || channel == null || TwitchBackupPlaylist.isMaster(playlist)) return null
+    val unsafe = PlaybackPlaylistFilter.hasAds(playlist) ||
+      quarantine.rejects(TwitchBackupPlaylist.mediaUrls(playlist, uri))
+    if (!unsafe) return null
+    val target = renditions[uri]
+    val state = states.getOrPut(scopeOf(target, uri)) { RenditionState() }
+    val moment = now()
+    if (playableBackup(state, moment) != null || freshCandidate(state, moment) != null) return null
+    scheduleSearch(state, target)
+    return state.search.takeIf { state.searching }
+  }
+
+  @Synchronized
+  private fun filter(uri: String, playlist: String): PlaybackPlaylistFilter.Result {
     if (disposed) return PlaybackPlaylistFilter.rewrite(playlist, "strip")
     if (TwitchBackupPlaylist.isMaster(playlist)) {
       renditions.clear()
@@ -83,7 +123,7 @@ internal class TwitchBackupOrchestrator(
     }
     val marked = PlaybackPlaylistFilter.hasAds(playlist)
     val target = renditions[uri]
-    val scope = target?.let { "${it.resolution}:${it.frameRate}:${it.codecs}" } ?: uri
+    val scope = scopeOf(target, uri)
     val quarantineScope = target?.let { "${it.resolution}:${it.frameRate}:${it.codecs}" } ?: "unknown"
     val state = states.getOrPut(scope) { RenditionState() }
     val inputEnd = TwitchBackupPlaylist.endSequence(playlist)
@@ -135,9 +175,8 @@ internal class TwitchBackupOrchestrator(
 
     state.cleanPolls = 0
     state.cleanSince = null
-    val candidate = state.candidate
-    if (candidate != null && moment - candidate.fetchedAt <= 8_000 &&
-      !containsBlockedMedia(candidate.playlist, candidate.rendition.url)) {
+    val candidate = freshCandidate(state, moment)
+    if (candidate != null) {
       val start = state.outputEnd ?: state.lastCleanEnd ?: TwitchBackupPlaylist.sequence(playlist)
       val candidateSequence = TwitchBackupPlaylist.sequence(candidate.playlist)
       if (start != null && candidateSequence != null) {
@@ -170,6 +209,13 @@ internal class TwitchBackupOrchestrator(
     masters.clear()
     executor.shutdownNow()
     transport.cancel()
+  }
+
+  private fun scopeOf(target: TwitchRendition?, uri: String): String =
+    target?.let { "${it.resolution}:${it.frameRate}:${it.codecs}" } ?: uri
+
+  private fun freshCandidate(state: RenditionState, moment: Long): Backup? = state.candidate?.takeIf {
+    moment - it.fetchedAt <= 8_000 && !containsBlockedMedia(it.playlist, it.rendition.url)
   }
 
   private fun playableBackup(state: RenditionState, moment: Long): Backup? {
@@ -224,8 +270,8 @@ internal class TwitchBackupOrchestrator(
     if (channel == null || state.searching || disposed || now() < state.nextRetryAt) return
     state.searching = true
     try {
-      executor.execute {
-        if (disposed) return@execute
+      state.search = executor.submit {
+        if (disposed) return@submit
         val found = runCatching { findBackup(target) }.getOrNull()
         synchronized(this) {
           if (disposed) return@synchronized
