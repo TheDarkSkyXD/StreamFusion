@@ -1,7 +1,9 @@
 package expo.modules.streamfusionnativecontracts
 
 import java.net.URI
+import java.time.Instant
 import java.util.Locale
+import kotlin.math.abs
 
 internal data class TwitchRendition(
   val url: String,
@@ -131,29 +133,37 @@ internal object TwitchBackupPlaylist {
   }
 
   /**
-   * How far [playlist] must be renumbered so that a segment shared with [reference] keeps the
-   * number [reference] gave it. Twitch stamps every player type with the same program times.
+   * How far [playlist] must be renumbered so that its segments keep the numbers [reference] gave
+   * the same moments of the stream. After an ad Twitch numbers a viewer's playlist from zero and
+   * cuts its segments at other times, so a moment matches the reference segment that starts
+   * within half a segment of it.
    */
   fun timeAlignment(reference: String, playlist: String): Long? {
-    val numbered = programTimes(reference)
-    return programTimes(playlist).entries.firstNotNullOfOrNull { (time, number) ->
-      numbered[time]?.minus(number)
+    val numbered = moments(reference)
+    return moments(playlist).firstNotNullOfOrNull { moment ->
+      numbered.minByOrNull { abs(it.startMs - moment.startMs) }
+        ?.takeIf { abs(it.startMs - moment.startMs) * 2 < it.durationMs }
+        ?.let { it.sequence - moment.sequence }
     }
   }
 
-  private fun programTimes(playlist: String): Map<String, Long> {
-    var next = sequence(playlist) ?: return emptyMap()
-    var time: String? = null
-    val numbered = mutableMapOf<String, Long>()
+  private data class Moment(val sequence: Long, val startMs: Long, val durationMs: Long)
+
+  private fun moments(playlist: String): List<Moment> {
+    var next = sequence(playlist) ?: return emptyList()
+    var startMs: Long? = null
+    val moments = mutableListOf<Moment>()
     for (line in playlist.lineSequence().map(String::trim)) {
-      if (line.startsWith("#EXT-X-PROGRAM-DATE-TIME:")) time = line.substringAfter(':')
-      else if (line.startsWith("#EXTINF:")) {
-        time?.let { numbered[it] = next }
-        time = null
+      if (line.startsWith("#EXT-X-PROGRAM-DATE-TIME:")) {
+        startMs = runCatching { Instant.parse(line.substringAfter(':')).toEpochMilli() }.getOrNull()
+      } else if (line.startsWith("#EXTINF:")) {
+        val durationMs = line.substringAfter(':').substringBefore(',').toDoubleOrNull()?.times(1_000)?.toLong()
+        if (startMs != null && durationMs != null) moments += Moment(next, startMs, durationMs)
+        startMs = null
         next++
       }
     }
-    return numbered
+    return moments
   }
 
   fun sequence(playlist: String): Long? = playlist.lineSequence()

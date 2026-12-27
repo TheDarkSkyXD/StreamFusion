@@ -62,8 +62,8 @@ internal class TwitchBackupOrchestrator(
     var outputStart: Long? = null
     var outputEnd: Long? = null
     var outputDiscontinuity = 0L
-    var inputEnd: Long? = null
-    var inputAdvance = 0L
+    var holding = false
+    var unsafeEnd: Long? = null
     var outputSource = OutputSource.ORIGINAL
     var lastOutput: String? = null
     var originalSequenceOffset = 0L
@@ -127,15 +127,13 @@ internal class TwitchBackupOrchestrator(
     val scope = scopeOf(target, uri)
     val quarantineScope = target?.let { "${it.resolution}:${it.frameRate}:${it.codecs}" } ?: "unknown"
     val state = states.getOrPut(scope) { RenditionState() }
-    val inputEnd = TwitchBackupPlaylist.endSequence(playlist)
-    state.inputAdvance = maxOf(0L, (inputEnd ?: 0L) - (state.inputEnd ?: inputEnd ?: 0L))
-    state.inputEnd = inputEnd ?: state.inputEnd
     val moment = now()
     val unsafe = quarantine.observe(quarantineScope, marked, TwitchBackupPlaylist.mediaUrls(playlist, uri))
     if (!unsafe) {
       state.cleanSince = state.cleanSince ?: moment
       state.cleanPolls++
       val cleanStable = state.cleanPolls >= 2 && moment - state.cleanSince!! >= 20_000
+      var media = playlist
       if (state.outputSource == OutputSource.BACKUP) {
         if (!cleanStable) {
           val backup = playableBackup(state, moment)
@@ -148,10 +146,10 @@ internal class TwitchBackupOrchestrator(
         }
         state.served = null
         state.candidate = null
-        state.originalSequenceOffset = state.lastOutput?.let { TwitchBackupPlaylist.timeAlignment(it, playlist) }
-          ?: ((state.outputEnd ?: 0) - (TwitchBackupPlaylist.sequence(playlist) ?: 0))
-        state.originalDiscontinuityOffset = state.outputDiscontinuity + 1 - TwitchBackupPlaylist.discontinuitySequence(playlist)
-        state.outputSource = OutputSource.ORIGINAL
+        resumeOriginal(state, playlist)
+      } else if (state.holding) {
+        media = state.unsafeEnd?.let { TwitchBackupPlaylist.dropBefore(playlist, it) } ?: playlist
+        if (state.lastOutput != null && startsPastThePlayer(state, media)) resumeOriginal(state, media)
       } else if (channel != null && !state.preloaded) {
         state.preloaded = true
         scheduleSearch(state, target)
@@ -166,23 +164,21 @@ internal class TwitchBackupOrchestrator(
         state.outputSource == OutputSource.ORIGINAL &&
         state.originalSequenceOffset == 0L &&
         state.originalDiscontinuityOffset == 0L
-      ) playlist else TwitchBackupPlaylist.rebase(
-        playlist,
+      ) media else TwitchBackupPlaylist.rebase(
+        media,
         state.originalSequenceOffset,
         state.originalDiscontinuityOffset,
-      ) ?: playlist
+      ) ?: media
       val emitted = emit(state, output)
       return PlaybackPlaylistFilter.Result(false, emitted != playlist, "No Twitch ad markers in this playlist.", emitted)
     }
 
     state.cleanPolls = 0
     state.cleanSince = null
+    state.unsafeEnd = TwitchBackupPlaylist.endSequence(playlist) ?: state.unsafeEnd
     val candidate = freshCandidate(state, moment)
     if (candidate != null) {
-      val start = state.outputEnd ?: state.lastCleanEnd ?: TwitchBackupPlaylist.sequence(playlist)
-      val candidateSequence = TwitchBackupPlaylist.sequence(candidate.playlist)
-      val offset = state.lastOutput?.let { TwitchBackupPlaylist.timeAlignment(it, candidate.playlist) }
-        ?: candidateSequence?.let { sequence -> start?.minus(sequence) }
+      val offset = continuation(state, candidate.playlist, state.lastCleanEnd ?: TwitchBackupPlaylist.sequence(playlist))
       if (offset != null) {
         val discontinuityOffset = state.outputDiscontinuity + 1 -
           TwitchBackupPlaylist.discontinuitySequence(candidate.playlist)
@@ -213,6 +209,29 @@ internal class TwitchBackupOrchestrator(
     masters.clear()
     executor.shutdownNow()
     transport.cancel()
+  }
+
+  private fun resumeOriginal(state: RenditionState, playlist: String) {
+    state.originalSequenceOffset = continuation(state, playlist, null) ?: 0
+    state.originalDiscontinuityOffset = state.outputDiscontinuity + 1 - TwitchBackupPlaylist.discontinuitySequence(playlist)
+    state.outputSource = OutputSource.ORIGINAL
+  }
+
+  private fun startsPastThePlayer(state: RenditionState, playlist: String): Boolean {
+    val start = TwitchBackupPlaylist.sequence(playlist)?.plus(state.originalSequenceOffset) ?: return false
+    return start > (state.outputEnd ?: return false)
+  }
+
+  /**
+   * The sequence offset that makes [playlist] continue at the segment the player loads next.
+   * While its window still holds that moment of the stream, the segments keep the numbers of the
+   * same moments; when a hold outlasted the window, its first segment takes the next number.
+   */
+  private fun continuation(state: RenditionState, playlist: String, start: Long?): Long? {
+    val sequence = TwitchBackupPlaylist.sequence(playlist) ?: return null
+    val next = state.outputEnd ?: start ?: return null
+    val aligned = state.lastOutput?.let { TwitchBackupPlaylist.timeAlignment(it, playlist) }
+    return minOf(aligned ?: Long.MAX_VALUE, next - sequence)
   }
 
   private fun scopeOf(target: TwitchRendition?, uri: String): String =
@@ -254,16 +273,24 @@ internal class TwitchBackupOrchestrator(
     state.outputStart = TwitchBackupPlaylist.sequence(output)
     state.outputEnd = TwitchBackupPlaylist.endSequence(output)
     state.outputDiscontinuity = TwitchBackupPlaylist.endDiscontinuitySequence(output)
-    if (output.contains("#EXTINF:")) state.lastOutput = output
+    if (output.contains("#EXTINF:")) {
+      state.lastOutput = output
+      state.holding = false
+      state.unsafeEnd = null
+    }
     return output
   }
 
   /**
-   * Holds media in an empty window past everything already served, moving it forward as Twitch
-   * publishes, so Media3 keeps accepting refreshes instead of reporting a stuck playlist.
+   * Holds media in an empty window at the segment the player loads next. The player keeps
+   * playing what it buffered, and media that follows continues at that segment. A window that
+   * moved past it would make Media3 reload the stream to a black picture. Before anything has
+   * played, the window follows Twitch so Media3 does not report a stuck playlist.
    */
   private fun held(state: RenditionState, playlist: String, ad: Boolean, diagnostic: String): PlaybackPlaylistFilter.Result {
-    val start = state.outputEnd?.plus(state.inputAdvance) ?: TwitchBackupPlaylist.endSequence(playlist)
+    val live = TwitchBackupPlaylist.endSequence(playlist)
+    val start = if (state.lastOutput == null) listOfNotNull(state.outputEnd, live).maxOrNull() else state.outputEnd ?: live
+    state.holding = true
     if (start != null) {
       state.outputStart = start
       state.outputEnd = start
